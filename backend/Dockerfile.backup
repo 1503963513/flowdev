@@ -1,0 +1,18 @@
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -o /flowdev-backup ./cmd/flowdev-backup
+
+FROM postgres:17-alpine
+# Match the application's deterministic Alpine service account so the backup
+# worker can read 0600 image files on the shared read-only image volume.
+RUN addgroup -S -g 101 flowdev && adduser -S -u 100 -G flowdev -h /var/lib/flowdev-backup flowdev \
+ && mkdir -p /var/lib/flowdev-backup /backup/remote \
+ && chown -R 100:101 /var/lib/flowdev-backup /backup/remote
+USER flowdev
+ENV BACKUP_STAGING_DIR=/var/lib/flowdev-backup
+COPY --from=build /flowdev-backup /usr/local/bin/flowdev-backup
+ENTRYPOINT ["flowdev-backup"]
+CMD ["daemon"]

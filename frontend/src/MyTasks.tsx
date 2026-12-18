@@ -1,0 +1,149 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { MyTaskListParams, MyTaskScope, Task, TaskPriority, TaskSort, TaskStatus, TasksApi } from './api';
+import TaskDetailView from './TaskDetail';
+import TaskTable from './TaskTable';
+import { failureStatus, taskErrorText, taskPriorityOptions, taskSortOptions } from './taskPresentation';
+
+type Props = {
+  api: TasksApi;
+  currentUserId: string;
+  onSessionExpired: () => void;
+};
+
+const pageSize = 12;
+const tabs: Array<{ value: MyTaskScope; label: string; hint: string }> = [
+  { value: 'todo', label: '我的待办', hint: '分派给我且尚未完成的任务' },
+  { value: 'created', label: '我创建的', hint: '由我创建的全部任务' },
+  { value: 'review', label: '待我验收', hint: '等待我验收的任务' },
+];
+
+const todoStatusOptions: Array<{ value: '' | TaskStatus; label: string }> = [
+  { value: '', label: '全部未完成' },
+  { value: 'pending', label: '待处理' },
+  { value: 'in_progress', label: '处理中' },
+  { value: 'pending_acceptance', label: '待验收' },
+];
+
+const createdStatusOptions: Array<{ value: '' | TaskStatus; label: string }> = [
+  { value: '', label: '全部状态' },
+  { value: 'pending', label: '待处理 / 待分派' },
+  { value: 'in_progress', label: '处理中' },
+  { value: 'pending_acceptance', label: '待验收' },
+  { value: 'completed', label: '已完成' },
+  { value: 'cancelled', label: '已取消' },
+];
+
+export default function MyTasks({ api, currentUserId, onSessionExpired }: Props) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [scope, setScope] = useState<MyTaskScope>('todo');
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [queryInput, setQueryInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<'' | TaskStatus>('');
+  const [priority, setPriority] = useState<'' | TaskPriority>('');
+  const [sort, setSort] = useState<TaskSort>('default');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [claimingId, setClaimingId] = useState('');
+
+  const reload = useCallback(() => {
+    setNotice('');
+    setError('');
+    setRefreshKey(value => value + 1);
+  }, []);
+
+  useEffect(() => {
+    const next = queryInput.trim();
+    if (next === query) return;
+    const timer = window.setTimeout(() => { setQuery(next); setPage(1); }, 280);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, query]);
+
+  useEffect(() => {
+    if (selectedId) return;
+    let active = true;
+    setLoading(true);
+    const params: MyTaskListParams = { scope, query, status, priority, sort, page, pageSize };
+    api.listMyTasks(params).then(result => {
+      if (!active) return;
+      setTasks(result.items);
+      setTotal(result.total);
+      setError('');
+    }).catch(failure => {
+      if (!active) return;
+      if (failureStatus(failure) === 401) { onSessionExpired(); return; }
+      if (failureStatus(failure) === 403 || failureStatus(failure) === 404) { setTasks([]); setTotal(0); }
+      setError(taskErrorText(failure, '无法加载个人任务。'));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [api, scope, query, status, priority, sort, page, refreshKey, selectedId, onSessionExpired]);
+
+  async function claimFromList(task: Task) {
+    setClaimingId(task.id);
+    setNotice('');
+    setError('');
+    try {
+      await api.claimTask(task.id, { version: task.version });
+      setNotice(`你已认领 ${task.number}，成为当前负责人。`);
+      setRefreshKey(value => value + 1);
+    } catch (failure) {
+      if (failureStatus(failure) === 401) { onSessionExpired(); return; }
+      if (failureStatus(failure) === 403 || failureStatus(failure) === 404) { setTasks([]); setTotal(0); }
+      setError(taskErrorText(failure, '认领任务失败，请重试。'));
+    } finally {
+      setClaimingId('');
+    }
+  }
+
+  if (selectedId) {
+    return <div className="my-tasks-view"><TaskDetailView key={selectedId} api={api} taskId={selectedId} currentUserId={currentUserId} onBack={() => { setNotice(''); setSelectedId(null); setRefreshKey(value => value + 1); }} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} /></div>;
+  }
+
+  const activeTab = tabs.find(tab => tab.value === scope) ?? tabs[0];
+  const statusOptions = scope === 'todo' ? todoStatusOptions : createdStatusOptions;
+  const filtersActive = Boolean(query || queryInput.trim() || status || priority || sort !== 'default');
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const emptyText = filtersActive
+    ? '没有符合筛选条件的任务，请调整筛选条件或搜索词。'
+    : scope === 'todo' ? '目前没有分派给你的未完成任务。'
+      : scope === 'created' ? '你还没有创建任务，可以进入项目空间创建。' : '当前没有等待你验收的任务。';
+
+  function clearFilters() {
+    setQueryInput('');
+    setQuery('');
+    setStatus('');
+    setPriority('');
+    setSort('default');
+    setPage(1);
+  }
+
+  return <div className="my-tasks-view">
+    <div className="page-heading">
+      <div><p className="eyebrow">个人任务</p><h3>{activeTab.label}</h3><p className="hint">{activeTab.hint}，所有列表只显示你有权访问的项目任务。</p></div>
+      <button type="button" className="secondary compact" onClick={reload}>刷新列表</button>
+    </div>
+    <section className="panel my-tasks-panel">
+      <div className="task-tabs" role="tablist" aria-label="个人任务入口">
+        {tabs.map(tab => <button key={tab.value} type="button" role="tab" aria-selected={scope === tab.value} className={`task-tab${scope === tab.value ? ' active' : ''}`} onClick={() => { setScope(tab.value); setStatus(''); setPage(1); setNotice(''); setError(''); }}>{tab.label}</button>)}
+      </div>
+      {scope === 'review' && <p className="hint task-scope-hint">这里集中显示待验收任务：你创建的任务，以及你作为项目管理员或系统管理员可以验收的任务。</p>}
+      {notice && <p className="notice task-notice" role="status">{notice}</p>}
+      {error && <div className="inline-error task-inline-error"><p className="error" role="alert">{error}</p><button type="button" className="secondary compact" onClick={reload}>重新加载</button></div>}
+      <div className="task-filters my-task-filters" role="search" aria-label="筛选个人任务">
+        <label className="search-label task-search"><span className="visually-hidden">搜索任务标题或编号</span><input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} /></label>
+        {scope !== 'review' && <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | TaskStatus); setPage(1); }}>{statusOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>}
+        <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
+        <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
+      </div>
+      <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
+        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} showProject onOpen={task => setSelectedId(task.id)} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} />}
+      </div>
+      {total > 0 && <div className="pagination"><span>第 {page} / {totalPages} 页，共 {total} 项任务</span><div><button type="button" className="secondary compact" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>上一页</button><button type="button" className="secondary compact" disabled={page >= totalPages || loading} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一页</button></div></div>}
+    </section>
+  </div>;
+}

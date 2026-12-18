@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: flowdev
+      POSTGRES_USER: flowdev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在环境中设置 POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowdev -d flowdev"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  app:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://flowdev@db:5432/flowdev?sslmode=disable
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-40}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?请设置 POSTGRES_PASSWORD}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      LISTEN_ADDR: :8080
+      IMAGE_STORAGE_DIR: /data/images
+      IMAGE_MAX_BYTES: ${IMAGE_MAX_BYTES:-20971520}
+      IMAGE_MAX_PER_UPLOAD: ${IMAGE_MAX_PER_UPLOAD:-10}
+      IMAGE_MAX_PER_TASK: ${IMAGE_MAX_PER_TASK:-50}
+      IMAGE_MAX_PER_COMMENT: ${IMAGE_MAX_PER_COMMENT:-10}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-180}
+      RELEASE_WINDOWS_VERSION: ${RELEASE_WINDOWS_VERSION:-}
+      RELEASE_WINDOWS_URL: ${RELEASE_WINDOWS_URL:-}
+      RELEASE_WINDOWS_NOTES: ${RELEASE_WINDOWS_NOTES:-}
+      RELEASE_MACOS_VERSION: ${RELEASE_MACOS_VERSION:-}
+      RELEASE_MACOS_URL: ${RELEASE_MACOS_URL:-}
+      RELEASE_MACOS_NOTES: ${RELEASE_MACOS_NOTES:-}
+      DISK_MONITOR_PATH: ${DISK_MONITOR_PATH:-/data/images}
+      DISK_WARNING_PERCENT: ${DISK_WARNING_PERCENT:-20}
+      DISK_CRITICAL_PERCENT: ${DISK_CRITICAL_PERCENT:-10}
+      DISK_MONITOR_INTERVAL_SECONDS: ${DISK_MONITOR_INTERVAL_SECONDS:-60}
+    volumes:
+      - image_data:/data/images
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  image_data:

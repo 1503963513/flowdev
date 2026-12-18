@@ -1,0 +1,10 @@
+﻿.audit-list .list-toolbar{gap:16px}
+.audit-filter{min-width:172px}
+.audit-table td{vertical-align:top;line-height:1.55}
+.audit-table td:last-child{min-width:250px;max-width:390px}
+.audit-time{white-space:nowrap;font-variant-numeric:tabular-nums;color:#65738b}
+.audit-actor{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
+.audit-actor strong{color:#243b6b;font-weight:600}
+.audit-actor small{color:#8090a9}
+.audit-action{background:#edf3ff;color:#3457a8}
+@media (max-width:760px){.audit-list .list-toolbar{align-items:stretch;flex-direction:column}.audit-filter{width:100%}}

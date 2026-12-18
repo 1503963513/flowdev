@@ -1,0 +1,214 @@
+/* Shared rhythm for the workspace's list and settings screens. */
+.settings-view, .accounts-page, .projects-page, .my-tasks-view, .message-center {
+  width: 100%; max-width: 1120px; margin-inline: auto;
+}
+
+/* Project overview and on-demand management. */
+.project-detail-view .project-detail-heading { padding: 4px 0 14px; align-items: flex-start; }
+.project-detail-view .project-overview-description { max-width: 650px; margin: 9px 0 13px; color: #738093; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-detail-view .project-overview-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #8792a2; font-size: 12px; }
+.project-detail-view .project-avatar-stack { display: inline-flex; padding-left: 1px; margin-right: 2px; }
+.project-detail-view .project-stack-avatar { display: grid; place-items: center; width: 29px; height: 29px; margin-left: -5px; border: 2px solid #fff; border-radius: 50%; background: #e6eafb; color: #6574a8; font-size: 11px; font-weight: 700; }
+.project-detail-view .project-stack-avatar:first-child { margin-left: 0; }
+.project-detail-view .project-stack-color-1 { background: #e3f1eb; color: #558575; }
+.project-detail-view .project-stack-color-2 { background: #f9ecdf; color: #a47750; }
+.project-detail-view .project-stack-color-3 { background: #f5e8ec; color: #a26d7c; }
+.project-detail-view .project-stack-color-4 { background: #e5eff7; color: #6587a2; }
+.project-detail-view .project-stack-more { background: #eef0f4; color: #738094; font-size: 10px; }
+.project-detail-view .project-heading-actions { justify-content: flex-end; max-width: 390px; }
+.project-detail-view .project-manage-button { display: inline-flex; align-items: center; gap: 6px; }
+.project-detail-view .project-manage-button span { color: #8b95a4; font-size: 11px; }
+.project-detail-view .project-drawer-backdrop { position: fixed; inset: 0; z-index: 29; display: flex; justify-content: flex-end; background: rgba(22, 31, 48, .28); }
+.project-detail-view .project-management-drawer { width: min(720px, 100%); height: 100%; overflow-y: auto; background: #fff; box-shadow: -16px 0 48px rgba(25, 35, 55, .14); }
+.project-detail-view .project-drawer-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 25px 28px 20px; border-bottom: 1px solid #edf0f4; }
+.project-detail-view .project-drawer-top h3 { margin: 4px 0; color: #263244; font-size: 19px; }
+.project-detail-view .project-drawer-top .hint { margin: 0; }
+.project-detail-view .project-drawer-close { display: grid; place-items: center; min-width: 32px; width: 32px; height: 32px; padding: 0; }
+.project-detail-view .project-management-drawer > .panel { padding: 20px 28px; border: 0; border-radius: 0; box-shadow: none; }
+.project-detail-view .project-management-drawer .repository-item { border-color: #edf0f4; background: #fff; }
+.project-detail-view .project-activity-disclosure { border-top: 1px solid #e6eaf0; }
+.project-detail-view .project-activity-disclosure > summary { padding: 15px 0; color: #526075; font-size: 13px; font-weight: 600; cursor: pointer; }
+.project-detail-view .project-activity-disclosure > summary span { margin-left: 8px; color: #9aa3b0; font-size: 12px; font-weight: 400; }
+.project-detail-view .project-activity-disclosure > .project-activity-panel { padding: 4px 0 18px; border: 0; background: transparent; box-shadow: none; }
+@media (max-width: 760px) {
+  .project-detail-view .project-heading-actions { justify-content: flex-start; max-width: none; }
+  .project-detail-view .project-drawer-top, .project-detail-view .project-management-drawer > .panel { padding-left: 18px; padding-right: 18px; }
+}
+.settings-view { max-width: 780px; }
+.settings-view > .page-heading, .accounts-page > .page-heading,
+.projects-page > .page-heading, .my-tasks-view > .page-heading,
+.message-center > .page-heading { margin: 0 0 24px; padding: 4px 0 0; align-items: center; }
+.settings-view > .page-heading .eyebrow, .accounts-page > .page-heading .eyebrow,
+.projects-page > .page-heading .eyebrow, .my-tasks-view > .page-heading .eyebrow,
+.message-center > .page-heading .eyebrow { color: #8792a3; letter-spacing: .04em; font-size: 11px; }
+.settings-view > .page-heading h3, .accounts-page > .page-heading h3,
+.projects-page > .page-heading h3, .my-tasks-view > .page-heading h3,
+.message-center > .page-heading h3 { font-size: 21px; letter-spacing: -.025em; margin: 0 0 5px; }
+.settings-view > .page-heading .hint, .accounts-page > .page-heading .hint,
+.projects-page > .page-heading .hint, .my-tasks-view > .page-heading .hint,
+.message-center > .page-heading .hint { color: #788395; font-size: 12.5px; }
+
+/* One continuous column avoids mismatched card heights and keeps forms readable. */
+.settings-grid { display: block; }
+.settings-view .settings-grid > .panel, .settings-view > .screenshot-settings-panel,
+.settings-view > .client-runtime-panel {
+  margin: 0; padding: 24px 0 26px; border: 0; border-top: 1px solid #e3e7ed;
+  border-radius: 0; background: transparent; box-shadow: none;
+}
+.settings-view .panel-heading { margin: 0 0 8px; }
+.settings-view .panel-heading .eyebrow, .settings-view .client-runtime-panel > .eyebrow { display: none; }
+.settings-view .panel h3 { margin: 0; font-size: 15px; font-weight: 680; color: #263244; }
+.settings-view .panel > .hint { max-width: 620px; margin: 6px 0 0; color: #7b8798; }
+.settings-view .account-meta { display: flex; max-width: 560px; margin: 16px 0 18px; padding: 12px 14px; gap: 18px; border: 1px solid #e9edf2; border-radius: 8px; background: #fafbfc; }
+.settings-view .account-meta dt { color: #8993a2; margin-bottom: 4px; }
+.settings-view .account-meta dd { font-weight: 600; color: #374355; }
+.settings-view .account-meta > div:last-child dd { display: inline-block; padding: 2px 8px; border-radius: 5px; background: #edf0fb; color: #5267ac; font-size: 11px; }
+.settings-view .compact-form { max-width: 420px; margin-top: 16px; gap: 12px; }
+.settings-view .compact-form label { color: #465163; font-size: 12px; }
+.settings-view .compact-form input:not([type="checkbox"]) { background: #fff; }
+.settings-view .compact-form .hint { color: #8791a0; font-size: 12px; }
+.settings-view .form-actions { justify-content: flex-start; margin-top: 3px; }
+.settings-view .form-actions button { min-width: 0; padding: 8px 13px; }
+.settings-view .screenshot-desktop-note, .settings-view .screenshot-mac-hint { max-width: 620px; margin-top: 12px; }
+.settings-view .screenshot-shortcut-form input { font-family: var(--font-mono); letter-spacing: .01em; }
+.settings-view .client-runtime-panel { padding-bottom: 12px; }
+.settings-view .client-runtime-panel button { margin-top: 14px; border: 1px solid #f0cdd0; background: #fff; color: #b83e4a; }
+.settings-view .client-runtime-panel button:hover { background: #fff2f2; color: #a72e3b; }
+
+/* A single quiet surface for lists, with controls aligned on the same grid. */
+.projects-page, .accounts-page, .my-tasks-view { gap: 0; }
+.projects-panel, .accounts-list, .my-tasks-panel, .message-list-panel {
+  border-color: #e5e9ef; border-radius: 10px; box-shadow: 0 1px 3px rgba(25, 35, 55, .035); background: #fff;
+}
+.projects-panel > .list-toolbar, .accounts-list > .list-toolbar { min-height: 58px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #edf0f4; }
+.projects-page .search-label, .accounts-page .search-label { width: 245px; min-width: 180px; }
+.projects-page .search-label input, .accounts-page .search-label input,
+.accounts-page .filter-label select, .my-tasks-view .task-filters input, .my-tasks-view .task-filters select { background: #fff; border-color: #e0e5ec; }
+.project-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; padding: 16px; }
+.project-card { min-height: 205px; padding: 16px; background: #fff; border: 1px solid #e7eaf0; border-radius: 8px; box-shadow: none; }
+.project-card:hover { border-color: #cbd4e3; box-shadow: 0 4px 14px rgba(35, 47, 68, .05); transform: none; }
+.project-icon { background: #f0f2f9; color: #6778ad; }
+.project-card h4 { margin-top: 13px; color: #273247; font-size: 14px; }
+.project-stats span { background: #f6f7f9; color: #747f8e; }
+.project-card-footer { border-color: #eff1f4; }
+.project-card-footer .secondary { background: #f5f6f8; color: #536175; }
+
+.admin-utilities { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 8px; margin: -8px 0 16px; }
+.admin-utilities > button { grid-row: 1; width: auto; padding: 7px 11px; font-size: 12px; }
+.admin-utilities > .admin-audit-toggle { grid-column: 2; }
+.admin-utilities > section { grid-column: 1 / -1; }
+.admin-utilities .create-panel form { grid-template-columns: minmax(0, 420px) auto; align-items: end; justify-content: start; gap: 10px; margin-top: 12px; }
+.admin-utilities .create-panel form button { width: auto; }
+.accounts-page > .audit-page { width: 100%; max-width: none; margin: 0 0 16px; gap: 10px; }
+.accounts-page > .audit-page > .page-heading { margin: 0; padding: 2px 0; }
+.accounts-page > .audit-page > .page-heading .eyebrow { display: none; }
+.accounts-page > .audit-page > .page-heading h3 { margin: 0 0 4px; font-size: 15px; }
+.accounts-page > .audit-page > .page-heading .hint { font-size: 12px; }
+.accounts-page > .create-panel, .accounts-page > .one-time-panel, .accounts-page > .notice,
+.accounts-page > .error, .accounts-page > .audit-panel { margin-bottom: 14px; }
+.accounts-page .create-panel { border-color: #e5e9ef; box-shadow: none; }
+.accounts-page .inline-form { max-width: 720px; }
+.accounts-page .row-actions { gap: 10px; }
+.accounts-page .row-actions button[aria-label^="停用账号"] { color: #ba4854; }
+.accounts-page .badge { font-weight: 600; }
+
+.my-tasks-view .task-tabs { gap: 20px; padding: 0 17px; border-bottom: 1px solid #edf0f4; }
+.my-tasks-view .task-tab { margin-bottom: -1px; padding: 14px 1px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: #7b8593; }
+.my-tasks-view .task-tab.active { border-bottom-color: #6176c2; background: transparent; color: #364f9e; box-shadow: none; }
+.my-tasks-view .task-filters { margin: 0; padding: 14px 16px; border: 0; border-radius: 0; background: #fff; }
+.my-tasks-view .task-list-wrap { border: 0; border-top: 1px solid #edf0f4; border-radius: 0; }
+.my-tasks-view .task-table th, .accounts-page .accounts-table th { background: #fafbfc; color: #87919f; }
+
+.message-center .message-device-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; margin: 0 0 16px; padding: 16px 18px; border: 1px solid #e8ebf0; border-radius: 9px; background: #fafbfc; box-shadow: none; }
+.message-center .message-device-copy { gap: 6px; }
+.message-center .message-device-copy .eyebrow { display: none; }
+.message-center .message-device-copy h4 { margin: 0 0 3px; font-size: 13px; }
+.message-center .message-device-copy .hint { margin: 0; }
+.message-center .message-summary { align-items: center; }
+.message-center .message-summary > div { min-width: 68px; padding: 3px 11px; border-radius: 0; background: transparent; border-left: 1px solid #e6e9ee; }
+.message-center .message-summary strong { font-size: 17px; }
+.message-center .message-toolbar { background: #fff; border-bottom: 1px solid #edf0f4; }
+.message-center .message-list-panel > .empty { margin: 0; padding: 36px 20px; border: 0; text-align: center; }
+.message-center .message-item.is-unread { background: #fafbff; box-shadow: inset 2px 0 #8799d7; }
+.message-center .message-kind-icon { border-radius: 8px; }
+.message-center .message-retention-note { color: #99a2af; }
+
+@media (max-width: 760px) {
+  .workspace-body { grid-template-rows: auto minmax(0, 1fr); }
+  .settings-view > .page-heading, .accounts-page > .page-heading, .projects-page > .page-heading,
+  .my-tasks-view > .page-heading, .message-center > .page-heading { align-items: stretch; gap: 12px; margin-bottom: 18px; }
+  .accounts-page > .page-heading > button, .projects-page > .page-heading > button,
+  .my-tasks-view > .page-heading > button { width: auto; align-self: flex-start; }
+  .settings-view .settings-grid > .panel, .settings-view > .screenshot-settings-panel,
+  .settings-view > .client-runtime-panel { padding: 20px 0 22px; }
+  .settings-view .account-meta { flex-wrap: wrap; }
+  .admin-utilities { grid-template-columns: max-content max-content minmax(0, 1fr); margin-top: 0; }
+  .admin-utilities .create-panel form { grid-template-columns: minmax(0, 1fr); }
+  .admin-utilities .create-panel form button { justify-self: start; }
+  .message-center .message-device-panel { grid-template-columns: 1fr; }
+  .message-center .message-summary { justify-content: flex-start; }
+  .message-center .message-summary > div:first-child { border-left: 0; padding-left: 0; }
+}
+
+/* Desktop notification self-check */
+.message-center .message-permission-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.message-center .message-permission-action button { display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 30px; }
+.message-center .message-test-result { display: flex; align-items: flex-start; gap: 7px; max-width: 590px; margin: 2px 0 0; padding: 8px 10px; color: #476277; background: #eef5f8; font-size: 12px; }
+.message-center .message-test-result svg { flex: 0 0 auto; margin-top: 2px; }
+/* Compact notification settings, with the message list as the primary content. */
+.message-center .message-device-settings { margin: 0 0 14px; border: 1px solid #e6eaf0; border-radius: 9px; background: #fff; }
+.message-center .message-device-settings > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 0 14px; color: #455267; cursor: pointer; list-style: none; }
+.message-center .message-device-settings > summary::-webkit-details-marker { display: none; }
+.message-center .message-device-chevron { flex: 0 0 auto; color: #929baa; transition: transform .15s; }
+.message-center .message-device-settings[open] .message-device-chevron { transform: rotate(180deg); }
+.message-center .message-device-settings > summary:focus-visible { outline: 2px solid #7d90d0; outline-offset: -2px; border-radius: 9px; }
+.message-center .message-device-summary { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+.message-center .message-device-summary svg { color: #77839a; }
+.message-center .message-device-state { padding: 2px 7px; border-radius: 5px; background: #f2f4f8; color: #748092; font-size: 11px; }
+.message-center .message-device-summary-hint { margin-left: auto; color: #929cab; font-size: 12px; }
+.message-center .message-device-settings .message-device-panel { margin: 0; border: 0; border-top: 1px solid #edf0f4; border-radius: 0 0 9px 9px; }
+
+/* Detail views follow the same restrained workspace rhythm. */
+.project-detail-view { width: 100%; max-width: 1120px; margin-inline: auto; gap: 16px; }
+.project-detail-view > .back-button, .task-detail-shell .task-detail-topline .back-button { justify-self: start; color: #718097; }
+.project-detail-heading { align-items: flex-start; gap: 16px; padding: 4px 0 8px; }
+.project-detail-heading > div:first-child { flex: 1 1 300px; min-width: 0; }
+.project-detail-heading h3 { font-size: 21px; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.project-detail-heading .hint { color: #8792a1; font-size: 12px; }
+.project-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-heading-actions button { width: auto; min-width: 0; padding: 7px 11px; font-size: 12px; }
+.project-detail-view > .project-info-panel, .project-detail-view > .project-activity-panel,
+.project-detail-grid > .panel, .project-detail-view .project-tasks-panel { border: 1px solid #e5e9ef; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(25,35,55,.035); }
+.project-detail-view .panel-heading h4 { font-size: 15px; color: #293548; }
+.project-detail-view .panel-heading .eyebrow { color: #929cab; font-size: 11px; }
+.project-info-panel .compact-form { max-width: 600px; }
+.project-full-description { color: #586579; line-height: 1.7; }
+.project-detail-grid { grid-template-columns: 1fr; gap: 16px; }
+.project-detail-grid > .panel, .project-info-panel, .project-activity-panel { padding: 18px 20px; }
+.project-detail-view .repository-item { border-color: #edf0f4; background: #fff; }
+.project-detail-view .project-activity-panel .activity-list { max-width: 800px; }
+.task-detail-shell { width: 100%; max-width: 1120px; margin-inline: auto; padding: 0; gap: 16px; border: 0; background: transparent; box-shadow: none; }
+.task-detail-heading { padding: 3px 0 8px; }
+.task-detail-title .eyebrow { color: #929cab; font-size: 11px; }
+.task-detail-title h3 { margin-top: 10px; color: #263244; font-size: 21px; }
+.task-detail-actions { justify-content: flex-end; }
+.task-detail-grid { grid-template-columns: minmax(0, 1.5fr) minmax(250px, .8fr); gap: 14px; }
+.task-detail-shell .task-description-panel, .task-detail-shell .task-meta-panel,
+.task-detail-shell .task-image-gallery-panel, .task-detail-shell .task-discussion-panel,
+.task-detail-shell .task-history-panel { padding: 19px 20px; border: 1px solid #e5e9ef; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(25,35,55,.035); }
+.task-detail-shell .task-description-panel h4 { margin: 6px 0 10px; color: #293548; font-size: 15px; }
+.task-detail-shell .task-full-description { color: #526075; line-height: 1.75; }
+.task-detail-shell .task-meta-list > div, .task-detail-shell .task-history-list li { border-color: #eff1f4; }
+@media (max-width: 760px) {
+  .project-detail-heading { flex-wrap: wrap; }
+  .project-heading-actions { width: 100%; }
+  .project-heading-actions button { flex: 0 1 auto; }
+  .project-detail-grid, .task-detail-grid { grid-template-columns: 1fr; }
+  .task-detail-shell { padding: 0; }
+  .task-detail-shell .task-detail-actions { justify-content: flex-start; }
+  .task-detail-shell .task-detail-actions button { flex: 0 1 auto; }
+  .project-detail-grid > .panel, .project-info-panel, .project-activity-panel,
+  .task-detail-shell .task-description-panel, .task-detail-shell .task-meta-panel,
+  .task-detail-shell .task-image-gallery-panel, .task-detail-shell .task-discussion-panel,
+  .task-detail-shell .task-history-panel { padding: 16px; }
+}

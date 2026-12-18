@@ -1,0 +1,33 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependencies and generated frontend files
+frontend/node_modules/
+frontend/dist/
+frontend/src-tauri/target*/
+frontend/src-tauri/gen/
+frontend/src-tauri/icons/android/
+frontend/src-tauri/icons/ios/
+
+# Local tools, temporary files and OS/editor state
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Keep the project's local specifications and issue tracker, not scratch artifacts.
+/.scratch/*
+!/.scratch/project-task-management/
+/.scratch/project-task-management/*
+!/.scratch/project-task-management/spec.md
+!/.scratch/project-task-management/issues/
+/.scratch/project-task-management/issues/*
+!/.scratch/project-task-management/issues/*.md

@@ -23,7 +23,7 @@ type RestoreResult struct {
 // empty target database and a new or empty image directory. It never connects
 // to the configured source database with write intent and refuses the source as
 // a target. Restore is always operator-invoked; no daemon calls this function.
-func RestoreArchive(ctx context.Context, cfg Config, archivePath, targetDatabaseURL, targetImageDir string) (RestoreResult, error) {
+func RestoreArchive(ctx context.Context, cfg Config, archivePath, targetDatabaseURL, targetImageDir string) (result RestoreResult, retErr error) {
 	key, err := loadKey(cfg.KeyFile)
 	if err != nil {
 		return RestoreResult{}, err
@@ -99,11 +99,14 @@ func RestoreArchive(ctx context.Context, cfg Config, archivePath, targetDatabase
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("create private restore staging directory: %w", err)
 	}
+	defer func() {
+		if cleanupErr := os.RemoveAll(stagingDir); cleanupErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("remove plaintext restore staging directory %s: %w; the database or images may already be restored; verify the target before retrying", stagingDir, cleanupErr))
+		}
+	}()
 	if err = os.Chmod(stagingDir, 0o700); err != nil {
-		_ = os.RemoveAll(stagingDir)
 		return RestoreResult{}, fmt.Errorf("protect restore staging directory: %w", err)
 	}
-	defer os.RemoveAll(stagingDir)
 	manifest, err := inspectArchive(archivePath, key, stagingDir)
 	if err != nil {
 		return RestoreResult{}, err

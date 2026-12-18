@@ -36,6 +36,34 @@ fn message_window_is_foreground(window: &tauri::WebviewWindow) -> bool {
         && window.is_focused().unwrap_or(false)
 }
 
+// An entirely transparent tray image can be rendered as a black rectangle by
+// Windows. Alternate the normal icon with a visible notification badge instead.
+#[cfg(windows)]
+fn attention_icon(icon: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let (width, height) = (icon.width(), icon.height());
+    let mut rgba = icon.rgba().to_vec();
+    let radius = (width.min(height) / 5).max(1) as i64;
+    let center_x = width as i64 - radius - 1;
+    let center_y = radius;
+    for y in 0..height {
+        for x in 0..width {
+            let dx = x as i64 - center_x;
+            let dy = y as i64 - center_y;
+            let distance = dx * dx + dy * dy;
+            if distance <= radius * radius {
+                let color = if distance >= (radius - 1) * (radius - 1) {
+                    [255, 255, 255, 255]
+                } else {
+                    [255, 69, 58, 255]
+                };
+                let offset = ((y * width + x) * 4) as usize;
+                rgba[offset..offset + 4].copy_from_slice(&color);
+            }
+        }
+    }
+    tauri::image::Image::new_owned(rgba, width, height)
+}
+
 /// Keep the tray icon present while alternating its image, including when the window is hidden.
 #[tauri::command]
 fn request_message_attention(app: AppHandle) -> Result<(), String> {
@@ -59,7 +87,7 @@ fn request_message_attention(app: AppHandle) -> Result<(), String> {
                 if let Ok(mut state) = shared.lock() { state.active = false; state.running = false; }
                 return;
             };
-            let blank = tauri::image::Image::new_owned(vec![0; 16 * 16 * 4], 16, 16);
+            let highlighted = attention_icon(&icon);
             let mut show_icon = false;
             loop {
                 let focused = app.get_webview_window("main").map(|window| message_window_is_foreground(&window)).unwrap_or(true);
@@ -73,7 +101,7 @@ fn request_message_attention(app: AppHandle) -> Result<(), String> {
                     continue;
                 }
                 drop(state);
-                let _ = tray.set_icon(Some(if show_icon { icon.clone() } else { blank.clone() }));
+                let _ = tray.set_icon(Some(if show_icon { icon.clone() } else { highlighted.clone() }));
                 show_icon = !show_icon;
                 std::thread::sleep(std::time::Duration::from_millis(600));
             }
@@ -439,6 +467,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn attention_icon_adds_badge_without_erasing_original() {
+        let original = tauri::image::Image::new_owned(vec![42; 32 * 32 * 4], 32, 32);
+        let highlighted = attention_icon(&original);
+        assert_eq!(&highlighted.rgba()[..4], &[42; 4]);
+        let center = ((6 * 32 + 25) * 4) as usize;
+        assert_eq!(&highlighted.rgba()[center..center + 4], &[255, 69, 58, 255]);
+        assert_eq!(original.rgba(), &[42; 32 * 32 * 4]);
+    }
 
     #[test]
     fn desktop_notification_payload_preserves_unicode_and_bounds_content() {

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
-import { Bell, ChevronDown, ChevronRight, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Settings2, UsersRound } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Power, Settings2, UsersRound } from 'lucide-react';
 import { ApiError, apiRequest, createAccountsApi, createDashboardApi, createNotificationsApi, createProjectsApi, createTasksApi, isSystemAdmin, Session, Task, User } from './api';
 import AccountSettings from './AccountSettings';
 import AdminAccounts from './AdminAccounts';
@@ -459,7 +459,9 @@ export default function App() {
               <span className="account-menu-identity"><strong>{session.user.display_name}</strong><small>@{session.user.username}</small><span className="account-menu-role">{admin ? '系统管理员' : '团队成员'}</span></span>
             </div>
             <div className="account-menu-separator" role="separator" />
+            <button type="button" role="menuitem" className="account-menu-item" onClick={() => navigate('settings')}><Settings2 size={15} strokeWidth={1.9} aria-hidden="true" /><span>账号设置</span></button>
             <button type="button" role="menuitem" className="account-menu-item" disabled={busy} onClick={() => { void logout(); }}><LogOut size={15} strokeWidth={1.9} aria-hidden="true" /><span>退出登录</span></button>
+            {isTauri() && <button type="button" role="menuitem" className="account-menu-item" onClick={() => { setAccountMenuOpen(false); void invoke('exit_app'); }}><Power size={15} strokeWidth={1.9} aria-hidden="true" /><span>退出客户端</span></button>}
           </div>}
         </div>
         <WindowControls />
@@ -476,7 +478,6 @@ export default function App() {
         <button type="button" className={`nav-item${activeView === 'tasks' ? ' active' : ''}`} aria-current={activeView === 'tasks' ? 'page' : undefined} onClick={() => navigate('tasks')}><span className="nav-icon" aria-hidden="true"><ListChecks size={16} strokeWidth={1.9} /></span>我的待办</button>
         <button type="button" className={`nav-item${activeView === 'messages' ? ' active' : ''}`} aria-current={activeView === 'messages' ? 'page' : undefined} onClick={() => navigate('messages')}><span className="nav-icon" aria-hidden="true"><MessageSquareText size={16} strokeWidth={1.9} /></span><span>消息中心</span>{notifications.unreadCount > 0 && <span className="nav-badge">{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</span>}</button>
         <button type="button" className={`nav-item${activeView === 'projects' ? ' active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => navigate('projects')}><span className="nav-icon" aria-hidden="true"><FolderKanban size={16} strokeWidth={1.9} /></span>项目</button>
-        <button type="button" className={`nav-item${activeView === 'settings' ? ' active' : ''}`} aria-current={activeView === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}><span className="nav-icon" aria-hidden="true"><Settings2 size={16} strokeWidth={1.9} /></span>账号设置</button>
         {admin && <><p className="nav-group-label nav-system">系统</p>
           <button type="button" className={`nav-item${activeView === 'accounts' ? ' active' : ''}`} aria-current={activeView === 'accounts' ? 'page' : undefined} onClick={() => navigate('accounts')}><span className="nav-icon" aria-hidden="true"><UsersRound size={16} strokeWidth={1.9} /></span>账号管理</button></>}
         <div className={`sidebar-footer connection-${notifications.connection}`}><span className="connection-dot" />{connectionLabel}<small>{server.replace(/^https?:\/\//, '')}</small></div>
@@ -488,7 +489,7 @@ export default function App() {
         {activeView === 'messages' && <MessageCenter runtime={notifications} />}
         {activeView === 'task' && selectedTaskId && tasksApi && <TaskDetailView key={selectedTaskId + ":" + taskOpenRevision} api={tasksApi} taskId={selectedTaskId} currentUserId={session.user.id} backLabel={taskFromLink || taskFromHome ? '返回工作台' : '返回消息中心'} onBack={() => { pendingNotificationRef.current = null; setSelectedTaskId(null); setView(taskFromLink || taskFromHome ? 'home' : 'messages'); setTaskFromHome(false); notifications.refresh(); }} onSessionExpired={handleLinkedTaskSessionExpired} onLoaded={handleNotificationTaskLoaded} onChanged={notifications.refresh} />}
         {activeView === 'projects' && projectsApi && <Projects api={projectsApi} tasksApi={tasksApi ?? undefined} currentUserId={session.user.id} isSystemAdmin={admin} onSessionExpired={handleSessionExpired} openProjectId={projectTarget} onOpenProjectHandled={() => setProjectTarget(null)} />}
-        {activeView === 'settings' && <div className="settings-view"><div className="page-heading"><div><p className="eyebrow">账号设置</p><h3>个人账号</h3><p className="hint">维护显示名称、登录密码和桌面截图快捷键。</p></div></div><AccountSettings base={serverUrl(server)} session={session} onUserUpdated={handleUserUpdated} onPasswordChanged={handlePasswordChanged} onSessionExpired={handleSessionExpired} /><ScreenshotSettings shortcut={screenshotShortcut} status={screenshotStatus} onChange={changeScreenshotShortcut} />{isTauri() && <section className="panel client-runtime-panel"><p className="eyebrow">桌面客户端</p><h3>后台驻留与退出</h3><p className="hint">关闭主窗口后 FlowDev 会继续驻留在系统托盘或菜单栏，以便接收消息和截图快捷键；可在托盘菜单或这里明确退出客户端。</p><button type="button" className="secondary compact" onClick={() => { void invoke('exit_app'); }}>退出客户端</button></section>}</div>}
+        {activeView === 'settings' && <div className="settings-view"><div className="page-heading"><div><p className="eyebrow">账号设置</p><h3>个人账号</h3><p className="hint">维护显示名称、登录密码和桌面截图快捷键。</p></div></div><AccountSettings base={serverUrl(server)} session={session} onUserUpdated={handleUserUpdated} onPasswordChanged={handlePasswordChanged} onSessionExpired={handleSessionExpired} /><ScreenshotSettings shortcut={screenshotShortcut} status={screenshotStatus} onChange={changeScreenshotShortcut} /></div>}
         {activeView === 'accounts' && admin && accountsApi && <AdminAccounts api={accountsApi} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} onAccessDenied={handleAccessDenied} />}
       </section>
     </div>

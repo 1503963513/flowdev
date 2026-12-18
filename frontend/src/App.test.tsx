@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
+import { invoke } from '@tauri-apps/api/core';
 
 const bridge = vi.hoisted(() => ({ stored: null as null | {server: string; token: string}, failSave: false, failDelete: false }));
 vi.mock('@tauri-apps/api/core', () => ({
@@ -10,6 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (command: string, args?: { session: { server: string; token: string } }) => {
     if (command === 'load_session') return bridge.stored;
     if (command === 'save_session') { if (bridge.failSave) throw new Error('store unavailable'); bridge.stored = args!.session; return; }
+    if (command === 'exit_app') return;
     if (command === 'delete_session') { if (bridge.failDelete) throw new Error('store unavailable'); bridge.stored = null; return; }
     throw new Error('unexpected command');
   }),
@@ -153,7 +155,8 @@ describe('桌面登录会话', () => {
     const menu = await screen.findByRole('menu', { name: '账号菜单' });
     expect(within(menu).getByText('@tester')).toBeTruthy();
     expect(within(menu).getByText('团队成员')).toBeTruthy();
-    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: '退出登录' }));
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: '账号设置' }));
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['账号设置', '退出登录', '退出客户端']);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
 
     await interaction.keyboard('{Escape}');
@@ -165,6 +168,23 @@ describe('桌面登录会话', () => {
     expect(screen.getByRole('menu', { name: '账号菜单' })).toBeTruthy();
     await interaction.click(screen.getByText('你好，测试用户'));
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('从头像菜单打开账号设置并退出客户端', async () => {
+    bridge.stored = { server: 'https://example.com', token: 'existing-token' };
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { must_change_password: false, user })));
+    const interaction = userEvent.setup();
+    render(<App />);
+    await screen.findByText('你好，测试用户');
+    const trigger = screen.getByRole('button', { name: '账号菜单：测试用户' });
+    await interaction.click(trigger);
+    await interaction.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '账号设置' }));
+    expect(screen.getByRole('heading', { name: '个人账号' })).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await interaction.click(trigger);
+    await interaction.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '退出客户端' }));
+    expect(invoke).toHaveBeenCalledWith('exit_app');
+    expect(bridge.stored?.token).toBe('existing-token');
   });
 
   it('退出时删除凭据失败则保留当前登录并提示', async () => {

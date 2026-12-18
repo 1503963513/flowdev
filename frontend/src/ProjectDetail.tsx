@@ -170,6 +170,7 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
   const [loadError, setLoadError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [notice, setNotice] = useState('');
+  const [taskView, setTaskView] = useState<'list' | 'board'>('list');
   const [actionError, setActionError] = useState('');
   const [actionBusy, setActionBusy] = useState('');
   const [editing, setEditing] = useState(false);
@@ -359,7 +360,7 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
     : pending?.kind === 'archive-project' ? '确认归档'
       : pending?.kind === 'delete-repository' ? '确认删除' : '确认移除';
 
-  return <div className="project-detail-view">
+  return <div className={`project-detail-view${taskView === 'board' ? ' is-board-view' : ''}`}>
     <button type="button" className="link-button back-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />返回项目列表</button>
     <div className="page-heading project-detail-heading">
       <div><p className="eyebrow">项目空间</p><div className="detail-title-row"><h3>{project.name}</h3>
@@ -388,7 +389,7 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
       </form>
     </section>}
 
-    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} />}
+    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} onViewChange={setTaskView} />}
 
     {managementPanel && <div className="project-drawer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setManagementPanel(null); }}>
       <div ref={drawerRef} className="project-management-drawer" role="dialog" aria-modal="true" aria-label={managementPanel === 'repositories' ? 'Git 仓库管理' : '团队成员管理'} aria-hidden={Boolean(repoDialog || showAddMember || pending) || undefined} inert={Boolean(repoDialog || showAddMember || pending) || undefined} onKeyDown={drawerKeyDown}>

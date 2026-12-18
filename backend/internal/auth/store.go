@@ -183,6 +183,7 @@ func (s *Postgres) Initialize(ctx context.Context, username, password string) er
 		details JSONB NOT NULL DEFAULT '{}'::jsonb,
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 		CREATE INDEX IF NOT EXISTS task_history_task_idx ON task_history(task_id,created_at DESC,id DESC);
+		CREATE INDEX IF NOT EXISTS task_history_created_idx ON task_history(created_at DESC,id DESC);
 		CREATE TABLE IF NOT EXISTS comments (
 		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 		task_id BIGINT NOT NULL REFERENCES tasks(id),

@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { TasksApi } from './api';
+import { TaskHistoryEntry, TasksApi } from './api';
 import { failureStatus, formatDateTime, taskErrorText } from './taskPresentation';
 
-type HistoryPage = Awaited<ReturnType<TasksApi['listTaskHistory']>>;
-type HistoryEntry = HistoryPage['items'][number];
+type HistoryEntry = TaskHistoryEntry;
 
 type HistoryDescription = {
   text: string;
@@ -88,7 +87,7 @@ function changeSummary(value: unknown): string {
   return parts.length > 0 ? parts.join('；') : '修改了任务信息';
 }
 
-function describeHistory(entry: HistoryEntry): HistoryDescription {
+export function describeTaskHistory(entry: Pick<TaskHistoryEntry, 'action' | 'details'>): HistoryDescription {
   const details = asRecord(entry.details);
   const note = textValue(details.note);
   switch (entry.action) {
@@ -272,7 +271,7 @@ export default function TaskHistory({ api, taskId, refreshToken, onSessionExpire
         : items.length === 0 ? <div className="empty compact-empty">暂无任务历史记录。</div>
           : <>
             <ol className="task-history-list">{items.map(entry => {
-              const description = describeHistory(entry);
+              const description = describeTaskHistory(entry);
               const actor = entry.actor_name || entry.actor_username || '成员';
               return <li key={entry.id}>
                 <span className="task-history-dot" aria-hidden="true" />

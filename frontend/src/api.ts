@@ -845,6 +845,53 @@ export type UpdateCommentInput = {
   version?: number;
 };
 
+export type DashboardOverview = {
+  project_count: number;
+  unfinished: number;
+  my_todo: number;
+  my_review: number;
+  unassigned: number;
+  overdue: number;
+  due_soon: number;
+  by_status: {
+    pending: number;
+    in_progress: number;
+    pending_acceptance: number;
+    completed: number;
+    cancelled: number;
+  };
+};
+
+export type DashboardTask = Pick<Task, 'id' | 'number' | 'title' | 'project_id' | 'project_name' | 'status' | 'priority' | 'due_at' | 'assignee' | 'overdue'>;
+
+export type DashboardActivity = {
+  id: string;
+  task_id: string;
+  task_number: string;
+  task_title: string;
+  project_id: string;
+  project_name: string;
+  actor_id: string;
+  actor_username: string;
+  actor_name: string;
+  action: string;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
+export type DashboardData = {
+  generated_at: string;
+  due_soon_until: string;
+  overview: DashboardOverview;
+  due_soon: DashboardTask[];
+  overdue: DashboardTask[];
+  activities: DashboardActivity[];
+};
+
+export type DashboardApi = {
+  getDashboard: () => Promise<DashboardData>;
+};
+
 export type Task = {
   id: string;
   number: string;
@@ -1139,6 +1186,107 @@ function taskListSearch(params: TaskListParams): URLSearchParams {
   search.set('page', String(params.page ?? 1));
   search.set('page_size', String(params.pageSize ?? 20));
   return search;
+}
+
+function dashboardCount(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+function dashboardTaskFrom(value: unknown): DashboardTask | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = typeof raw.id === 'string' || typeof raw.id === 'number' ? String(raw.id) : '';
+  if (!id) return null;
+  const status: TaskStatus = ['pending', 'in_progress', 'pending_acceptance', 'completed', 'cancelled'].includes(String(raw.status)) ? raw.status as TaskStatus : 'pending';
+  const priority: TaskPriority = ['low', 'normal', 'high', 'urgent'].includes(String(raw.priority)) ? raw.priority as TaskPriority : 'normal';
+  const assigneeRaw = raw.assignee && typeof raw.assignee === 'object' && !Array.isArray(raw.assignee) ? raw.assignee as Record<string, unknown> : null;
+  const hasAssignee = Boolean(assigneeRaw && (assigneeRaw.id !== null && assigneeRaw.id !== undefined || assigneeRaw.display_name || assigneeRaw.username));
+  const assignee: TaskUser | null = hasAssignee && assigneeRaw ? {
+    id: String(assigneeRaw.id ?? ''),
+    username: String(assigneeRaw.username ?? ''),
+    display_name: String(assigneeRaw.display_name ?? assigneeRaw.username ?? ''),
+    active: assigneeRaw.active !== false,
+  } : null;
+  const dueAt = typeof raw.due_at === 'string' && raw.due_at ? raw.due_at : null;
+  return {
+    id,
+    number: String(raw.number ?? ''),
+    title: String(raw.title ?? '未命名任务'),
+    project_id: String(raw.project_id ?? ''),
+    project_name: String(raw.project_name ?? ''),
+    status,
+    priority,
+    due_at: dueAt,
+    assignee,
+    overdue: raw.overdue === true,
+  };
+}
+
+function dashboardActivityFrom(value: unknown): DashboardActivity | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = typeof raw.id === 'string' || typeof raw.id === 'number' ? String(raw.id) : '';
+  const taskId = typeof raw.task_id === 'string' || typeof raw.task_id === 'number' ? String(raw.task_id) : '';
+  const action = String(raw.action ?? '');
+  if (!id || !taskId || !action) return null;
+  const details = raw.details && typeof raw.details === 'object' && !Array.isArray(raw.details) ? raw.details as Record<string, unknown> : {};
+  return {
+    id,
+    task_id: taskId,
+    task_number: String(raw.task_number ?? ''),
+    task_title: String(raw.task_title ?? '未命名任务'),
+    project_id: String(raw.project_id ?? ''),
+    project_name: String(raw.project_name ?? ''),
+    actor_id: String(raw.actor_id ?? ''),
+    actor_username: String(raw.actor_username ?? ''),
+    actor_name: String(raw.actor_name ?? raw.actor_username ?? '系统'),
+    action,
+    details,
+    created_at: String(raw.created_at ?? ''),
+  };
+}
+
+export function dashboardFrom(value: unknown): DashboardData {
+  const root = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const overviewRaw = root.overview && typeof root.overview === 'object' && !Array.isArray(root.overview) ? root.overview as Record<string, unknown> : {};
+  const statusRaw = overviewRaw.by_status && typeof overviewRaw.by_status === 'object' && !Array.isArray(overviewRaw.by_status) ? overviewRaw.by_status as Record<string, unknown> : {};
+  const tasks = (key: string) => Array.isArray(root[key]) ? (root[key] as unknown[]).flatMap(item => { const task = dashboardTaskFrom(item); return task ? [task] : []; }) : [];
+  const activity = Array.isArray(root.activity) ? root.activity.flatMap(item => { const entry = dashboardActivityFrom(item); return entry ? [entry] : []; }) : [];
+  const generatedAt = String(root.generated_at ?? '');
+  const generatedMs = Date.parse(generatedAt);
+  const dueSoonUntil = String(root.due_soon_until ?? '');
+  return {
+    generated_at: generatedAt || new Date().toISOString(),
+    due_soon_until: dueSoonUntil || new Date((Number.isNaN(generatedMs) ? Date.now() : generatedMs) + 24 * 60 * 60 * 1000).toISOString(),
+    overview: {
+      project_count: dashboardCount(overviewRaw, 'project_count'),
+      unfinished: dashboardCount(overviewRaw, 'unfinished'),
+      my_todo: dashboardCount(overviewRaw, 'my_todo'),
+      my_review: dashboardCount(overviewRaw, 'my_review'),
+      unassigned: dashboardCount(overviewRaw, 'unassigned'),
+      overdue: dashboardCount(overviewRaw, 'overdue'),
+      due_soon: dashboardCount(overviewRaw, 'due_soon'),
+      by_status: {
+        pending: dashboardCount(statusRaw, 'pending'),
+        in_progress: dashboardCount(statusRaw, 'in_progress'),
+        pending_acceptance: dashboardCount(statusRaw, 'pending_acceptance'),
+        completed: dashboardCount(statusRaw, 'completed'),
+        cancelled: dashboardCount(statusRaw, 'cancelled'),
+      },
+    },
+    due_soon: tasks('due_soon'),
+    overdue: tasks('overdue'),
+    activities: activity,
+  };
+}
+
+export function createDashboardApi(base: string, token: string): DashboardApi {
+  return {
+    async getDashboard() {
+      return dashboardFrom(await apiRequest<unknown>(base, 'dashboard', { token }));
+    },
+  };
 }
 
 export function createTasksApi(base: string, token: string): TasksApi {

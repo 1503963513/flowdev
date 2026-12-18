@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
-import { Bell, ChevronRight, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Settings2, UsersRound } from 'lucide-react';
-import { ApiError, apiRequest, createAccountsApi, createNotificationsApi, createProjectsApi, createTasksApi, isSystemAdmin, Session, Task, User } from './api';
+import { Bell, ChevronDown, ChevronRight, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Settings2, UsersRound } from 'lucide-react';
+import { ApiError, apiRequest, createAccountsApi, createDashboardApi, createNotificationsApi, createProjectsApi, createTasksApi, isSystemAdmin, Session, Task, User } from './api';
 import AccountSettings from './AccountSettings';
 import AdminAccounts from './AdminAccounts';
 import Projects from './Projects';
@@ -16,10 +16,12 @@ import GlobalSearch from './GlobalSearch';
 import WindowControls from './WindowControls';
 import FlowDevBrand from './FlowDevBrand';
 import TaskDetailView from './TaskDetail';
+import Dashboard from './Dashboard';
 import { useNotificationRuntime } from './useNotificationRuntime';
 import { capturePrimaryScreenFile, deliverCapturedScreenshot, readScreenshotShortcut, registerScreenshotShortcut, screenshotCaptureErrorMessage, storeScreenshotShortcut, type ScreenshotShortcutStatus } from './screenshotShortcut';
 import './style.css';
 import './workspace-refinement.css';
+import './account-menu.css';
 import { taskIdFromLink } from './taskLinks';
 
 type SavedSession = { server: string; token: string };
@@ -61,7 +63,30 @@ export default function App() {
   const pendingNotificationRef = useRef<string | null>(null);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [taskFromLink, setTaskFromLink] = useState(false);
+  const [taskFromHome, setTaskFromHome] = useState(false);
   const [projectTarget, setProjectTarget] = useState<string | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    accountMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAccountMenuOpen(false);
+      accountMenuTriggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -87,6 +112,7 @@ export default function App() {
     if (!pendingLink || !session?.token || session.must_change_password || restoring) return;
     pendingNotificationRef.current = null;
     setTaskFromLink(true);
+    setTaskFromHome(false);
     setSelectedTaskId(pendingLink);
     setTaskOpenRevision(value => value + 1);
     setView('task');
@@ -122,6 +148,7 @@ export default function App() {
     if (isTauri()) {
       try { await invoke('delete_session'); } catch { /* the server has already rejected this session */ }
     }
+    setAccountMenuOpen(false);
     setSession(null);
     setRemember(false);
     setUsername(localStorage.getItem('flowdev.rememberedUsername') ?? '');
@@ -228,6 +255,7 @@ export default function App() {
 
   async function logout() {
     const previous = session;
+    setAccountMenuOpen(false);
     setError('');
     setBusy(true);
     try {
@@ -265,6 +293,10 @@ export default function App() {
     if (!session?.token) return null;
     return createTasksApi(serverUrl(server), session.token);
   }, [server, session?.token]);
+  const dashboardApi = useMemo(() => {
+    if (!session?.token) return null;
+    return createDashboardApi(serverUrl(server), session.token);
+  }, [server, session?.token]);
 
   const notificationsApi = useMemo(() => {
     if (!session?.token) return null;
@@ -273,6 +305,7 @@ export default function App() {
 
   const openNotificationTask = useCallback((taskId: string, notificationId: string) => {
     setTaskFromLink(false);
+    setTaskFromHome(false);
     pendingNotificationRef.current = notificationId;
     setSelectedTaskId(taskId);
     setTaskOpenRevision(value => value + 1);
@@ -289,6 +322,15 @@ export default function App() {
     onOpenTask: openNotificationTask,
     onSessionExpired: handleSessionExpired,
   });
+
+  const openDashboardTask = useCallback((taskId: string) => {
+    pendingNotificationRef.current = null;
+    setTaskFromLink(false);
+    setTaskFromHome(true);
+    setSelectedTaskId(taskId);
+    setTaskOpenRevision(value => value + 1);
+    setView('task');
+  }, []);
 
   const handleNotificationTaskLoaded = useCallback((_task: Task) => {
     const notificationId = pendingNotificationRef.current;
@@ -375,9 +417,11 @@ export default function App() {
   const admin = isSystemAdmin(session.user);
   const activeView: View = view === 'accounts' && !admin ? 'home' : view;
   const navigate = (next: View) => {
+    setAccountMenuOpen(false);
     setNotice('');
     if (next !== 'task') {
       pendingNotificationRef.current = null;
+      setTaskFromHome(false);
       setSelectedTaskId(null);
     }
     setView(next);
@@ -385,6 +429,7 @@ export default function App() {
   const connectionLabel = notifications.connection === 'online' ? '已连接团队服务器' : notifications.connection === 'offline' ? '连接中断，正在重连' : '正在连接团队服务器';
   const viewLabel: Record<View, string> = { home: '工作台', tasks: '我的待办', messages: '消息中心', projects: projectTarget ? '项目详情' : '项目', settings: '账号设置', accounts: '账号管理', task: '任务详情' };
   const openProject = (projectId: string) => {
+    setAccountMenuOpen(false);
     setNotice('');
     setProjectTarget(projectId);
     setView('projects');
@@ -402,8 +447,21 @@ export default function App() {
           <Bell size={15} strokeWidth={1.9} aria-hidden="true" /><span className="topbar-notification-label">消息</span>
           {notifications.unreadCount > 0 && <span className="notification-badge">{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</span>}
         </button>
-        <div className="topbar-account"><div className="topbar-avatar">{session.user.display_name.slice(0, 1).toUpperCase() || '?'}</div><div className="topbar-account-copy"><strong>{session.user.display_name}</strong><small>{admin ? '系统管理员' : '团队成员'} · @{session.user.username}</small></div></div>
-        <button type="button" className="topbar-logout" aria-label="退出登录" title="退出登录" disabled={busy} onClick={logout}><LogOut size={14} strokeWidth={1.9} aria-hidden="true" /><span>退出登录</span></button>
+        <div className="topbar-account-menu" ref={accountMenuRef}>
+          <button ref={accountMenuTriggerRef} type="button" className={`topbar-account-trigger${accountMenuOpen ? ' is-open' : ''}`} aria-label={`账号菜单：${session.user.display_name}`} aria-haspopup="menu" aria-expanded={accountMenuOpen} aria-controls="account-menu" onClick={() => setAccountMenuOpen(open => !open)}>
+            <span className="topbar-avatar" aria-hidden="true">{session.user.display_name.slice(0, 1).toUpperCase() || '?'}</span>
+            <span className="topbar-account-copy"><strong>{session.user.display_name}</strong><small>{admin ? '系统管理员' : '团队成员'} · @{session.user.username}</small></span>
+            <ChevronDown className="topbar-account-chevron" size={13} strokeWidth={2} aria-hidden="true" />
+          </button>
+          {accountMenuOpen && <div id="account-menu" className="account-menu-popover" role="menu" aria-label="账号菜单" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountMenuOpen(false); }}>
+            <div className="account-menu-profile" role="presentation">
+              <span className="account-menu-avatar" aria-hidden="true">{session.user.display_name.slice(0, 1).toUpperCase() || '?'}</span>
+              <span className="account-menu-identity"><strong>{session.user.display_name}</strong><small>@{session.user.username}</small><span className="account-menu-role">{admin ? '系统管理员' : '团队成员'}</span></span>
+            </div>
+            <div className="account-menu-separator" role="separator" />
+            <button type="button" role="menuitem" className="account-menu-item" disabled={busy} onClick={() => { void logout(); }}><LogOut size={15} strokeWidth={1.9} aria-hidden="true" /><span>退出登录</span></button>
+          </div>}
+        </div>
         <WindowControls />
       </div>
     </header>
@@ -423,19 +481,12 @@ export default function App() {
           <button type="button" className={`nav-item${activeView === 'accounts' ? ' active' : ''}`} aria-current={activeView === 'accounts' ? 'page' : undefined} onClick={() => navigate('accounts')}><span className="nav-icon" aria-hidden="true"><UsersRound size={16} strokeWidth={1.9} /></span>账号管理</button></>}
         <div className={`sidebar-footer connection-${notifications.connection}`}><span className="connection-dot" />{connectionLabel}<small>{server.replace(/^https?:\/\//, '')}</small></div>
       </aside>
-      <section className="workspace-content">
+      <section className={`workspace-content${activeView === 'projects' ? ' workspace-content-projects' : ''}`}>
         <ClientReleaseNotice base={serverUrl(server)} />
-        {activeView === 'home' && <div className="home-view">
-          <p className="eyebrow">工作台</p><h2>你好，{session.user.display_name}</h2><p className="hint">你已连接到团队服务器。</p>
-          {notice && <p className="notice" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
-          <div className="home-grid">
-            <section className="panel welcome-panel"><FlowDevBrand variant="icon" className="welcome-brand" /><h3>开始协作</h3><p>按项目组织团队成员、代码仓库和任务，让每个问题都有清晰的负责人和进展。</p><div className="form-actions"><button type="button" onClick={() => navigate('projects')}>进入项目空间</button><button type="button" className="secondary" onClick={() => navigate('tasks')}>查看我的待办</button></div></section>
-            <section className="panel quick-link"><p className="eyebrow">个人账号</p><h3>管理你的资料与密码</h3><p>修改显示名称，或在验证当前密码后设置新密码。</p><button type="button" className="secondary" onClick={() => navigate('settings')}>前往账号设置</button>{admin && <button type="button" onClick={() => navigate('accounts')}>管理团队账号</button>}</section>
-          </div>
-        </div>}
+        {activeView === 'home' && dashboardApi && <Dashboard api={dashboardApi} displayName={session.user.display_name} notice={notice} pageError={error} refreshSignal={notifications.items[0]?.id ?? ''} onOpenTask={openDashboardTask} onOpenTasks={() => navigate('tasks')} onOpenProjects={() => navigate('projects')} onSessionExpired={handleSessionExpired} />}
         {activeView === 'tasks' && tasksApi && <MyTasks api={tasksApi} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} />}
         {activeView === 'messages' && <MessageCenter runtime={notifications} />}
-        {activeView === 'task' && selectedTaskId && tasksApi && <TaskDetailView key={selectedTaskId + ":" + taskOpenRevision} api={tasksApi} taskId={selectedTaskId} currentUserId={session.user.id} backLabel={taskFromLink ? '返回工作台' : '返回消息中心'} onBack={() => { pendingNotificationRef.current = null; setSelectedTaskId(null); setView(taskFromLink ? 'home' : 'messages'); notifications.refresh(); }} onSessionExpired={handleLinkedTaskSessionExpired} onLoaded={handleNotificationTaskLoaded} onChanged={notifications.refresh} />}
+        {activeView === 'task' && selectedTaskId && tasksApi && <TaskDetailView key={selectedTaskId + ":" + taskOpenRevision} api={tasksApi} taskId={selectedTaskId} currentUserId={session.user.id} backLabel={taskFromLink || taskFromHome ? '返回工作台' : '返回消息中心'} onBack={() => { pendingNotificationRef.current = null; setSelectedTaskId(null); setView(taskFromLink || taskFromHome ? 'home' : 'messages'); setTaskFromHome(false); notifications.refresh(); }} onSessionExpired={handleLinkedTaskSessionExpired} onLoaded={handleNotificationTaskLoaded} onChanged={notifications.refresh} />}
         {activeView === 'projects' && projectsApi && <Projects api={projectsApi} tasksApi={tasksApi ?? undefined} currentUserId={session.user.id} isSystemAdmin={admin} onSessionExpired={handleSessionExpired} openProjectId={projectTarget} onOpenProjectHandled={() => setProjectTarget(null)} />}
         {activeView === 'settings' && <div className="settings-view"><div className="page-heading"><div><p className="eyebrow">账号设置</p><h3>个人账号</h3><p className="hint">维护显示名称、登录密码和桌面截图快捷键。</p></div></div><AccountSettings base={serverUrl(server)} session={session} onUserUpdated={handleUserUpdated} onPasswordChanged={handlePasswordChanged} onSessionExpired={handleSessionExpired} /><ScreenshotSettings shortcut={screenshotShortcut} status={screenshotStatus} onChange={changeScreenshotShortcut} />{isTauri() && <section className="panel client-runtime-panel"><p className="eyebrow">桌面客户端</p><h3>后台驻留与退出</h3><p className="hint">关闭主窗口后 FlowDev 会继续驻留在系统托盘或菜单栏，以便接收消息和截图快捷键；可在托盘菜单或这里明确退出客户端。</p><button type="button" className="secondary compact" onClick={() => { void invoke('exit_app'); }}>退出客户端</button></section>}</div>}
         {activeView === 'accounts' && admin && accountsApi && <AdminAccounts api={accountsApi} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} onAccessDenied={handleAccessDenied} />}

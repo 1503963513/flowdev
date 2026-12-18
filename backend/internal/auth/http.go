@@ -52,6 +52,7 @@ func NewHandlerWithReleases(store Store, releases ClientReleases) http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/role", h.setUserRole)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/unlock", h.unlockUser)
 	mux.HandleFunc("GET /api/v1/admin/audit-logs", h.listAudit)
+	mux.HandleFunc("GET /api/v1/dashboard", h.getDashboard)
 	mux.HandleFunc("GET /api/v1/projects", h.listProjects)
 	mux.HandleFunc("POST /api/v1/projects", h.createProject)
 	mux.HandleFunc("GET /api/v1/projects/{id}", h.getProject)

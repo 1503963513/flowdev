@@ -121,7 +121,7 @@
 }
 @media(max-width:760px){
   .topbar{padding:0 18px;height:62px}
-  .topbar-user>div:not(.topbar-avatar){display:none}
+  .topbar-user>div:not(.topbar-avatar):not(.topbar-account-menu){display:none}
   .workspace-body{grid-template-columns:1fr}
   .sidebar{min-height:0;border-right:0;border-bottom:1px solid #e3e8f1;flex-direction:row;align-items:center;padding:8px 12px;gap:4px;overflow-x:auto}
   .nav-group-label,.sidebar-footer{display:none}

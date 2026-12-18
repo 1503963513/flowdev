@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreateTaskInput, Task, TaskListParams, TaskPriority, TaskSort, TaskStatus, TasksApi, TaskUser } from './api';
+import { Columns3, List, Plus } from 'lucide-react';
 import TaskDetailView from './TaskDetail';
+import ProjectTaskBoard, { type BoardScrollSnapshot } from './ProjectTaskBoard';
 import TaskTable from './TaskTable';
 import { clipboardImageFiles, TaskImageEditor, type TaskImageDraftState, type TaskImageEditorHandle } from './TaskImages';
 import { deadlineReminderHint, failureStatus, fromDateTimeLocal, taskErrorText, taskPriorityOptions, taskSortOptions, taskStatusOptions } from './taskPresentation';
@@ -12,6 +14,7 @@ type Props = {
   currentUserId: string;
   onSessionExpired: () => void;
   onChanged?: () => void;
+  onViewChange?: (view: 'list' | 'board') => void;
 };
 
 const pageSize = 10;
@@ -96,7 +99,7 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
   </div></div>;
 }
 
-export default function ProjectTasks({ api, projectId, projectArchived, currentUserId, onSessionExpired, onChanged }: Props) {
+export default function ProjectTasks({ api, projectId, projectArchived, currentUserId, onSessionExpired, onChanged, onViewChange }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [total, setTotal] = useState(0);
@@ -116,6 +119,8 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   const [refreshKey, setRefreshKey] = useState(0);
   const [showCreate, setShowCreate] = useState(false);
   const [claimingId, setClaimingId] = useState('');
+  const [view, setView] = useState<'list' | 'board'>('list');
+  const boardScrollSnapshot = useRef<BoardScrollSnapshot | null>(null);
   const previousArchived = useRef(projectArchived);
 
   const reload = useCallback(() => {
@@ -130,6 +135,7 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
     setSelectedId(null);
     setShowCreate(false);
     setPage(1);
+    boardScrollSnapshot.current = null;
     setRefreshKey(value => value + 1);
   }, [projectArchived]);
 
@@ -157,7 +163,7 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   }, [queryInput, query]);
 
   useEffect(() => {
-    if (selectedId) return;
+    if (selectedId || view !== 'list') return;
     let active = true;
     setLoading(true);
     const params: TaskListParams = { query, status, priority, sort, page, pageSize };
@@ -175,7 +181,16 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
       setError(taskErrorText(failure, '无法加载项目任务。'));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [api, projectId, selectedId, query, status, priority, assigneeFilter, sort, page, refreshKey, onSessionExpired]);
+  }, [api, projectId, selectedId, view, query, status, priority, assigneeFilter, sort, page, refreshKey, onSessionExpired]);
+
+  function changeView(next: 'list' | 'board') {
+    if (next === view) return;
+    setNotice('');
+    setError('');
+    boardScrollSnapshot.current = null;
+    setView(next);
+    onViewChange?.(next);
+  }
 
   async function claimFromList(task: Task) {
     setClaimingId(task.id);
@@ -217,25 +232,50 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
 
   return <section className="panel project-tasks-panel" aria-labelledby="project-tasks-title">
     <div className="panel-heading project-tasks-heading">
-      <div><p className="eyebrow">任务协作</p><h4 id="project-tasks-title">项目任务 <span className="count-pill">{total}</span></h4><p className="hint">默认展示未完成任务，可按状态、负责人和优先级筛选。</p></div>
-      {!projectArchived && <button type="button" onClick={() => { setNotice(''); setError(''); setShowCreate(true); }}>新建任务</button>}
+      <div><p className="eyebrow">任务协作</p><h4 id="project-tasks-title">项目任务 {view === 'list' && <span className="count-pill">{total}</span>}</h4><p className="hint">{view === 'list' ? '默认展示未完成任务，可按状态、负责人和优先级筛选。' : '按任务状态查看进展，拖动卡片更新状态；搜索、负责人和优先级筛选同时生效。'}</p></div>
+      <div className="project-tasks-actions">
+        <div className="task-view-switch" role="group" aria-label="任务视图">
+          <button type="button" aria-pressed={view === 'list'} onClick={() => changeView('list')}><List size={14} aria-hidden="true" />列表</button>
+          <button type="button" aria-pressed={view === 'board'} onClick={() => changeView('board')}><Columns3 size={14} aria-hidden="true" />看板</button>
+        </div>
+        {!projectArchived && <button type="button" className="project-tasks-create" onClick={() => { setNotice(''); setError(''); setShowCreate(true); }}><Plus size={14} aria-hidden="true" />新建任务</button>}
+      </div>
     </div>
     {projectArchived && <p className="notice task-notice">项目已归档，任务仅供查看，不能新增或修改。</p>}
     {notice && <p className="notice task-notice" role="status">{notice}</p>}
     {error && <div className="inline-error task-inline-error"><p className="error" role="alert">{error}</p><button type="button" className="secondary compact" onClick={reload}>重新加载</button></div>}
-    <div className="task-filters" role="search" aria-label="筛选项目任务">
+    <div className={`task-filters${view === 'board' ? ' is-board' : ''}`} role="search" aria-label="筛选项目任务">
       <label className="search-label task-search"><span className="visually-hidden">搜索任务标题或编号</span><input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} /></label>
-      <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | 'all' | TaskStatus); setPage(1); }}>{taskStatusOptions.map(option => <option key={option.value || 'active'} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | 'all' | TaskStatus); setPage(1); }}>{taskStatusOptions.map(option => <option key={option.value || 'active'} value={option.value}>{view === 'board' && option.value === '' ? '未取消任务' : option.label}</option>)}</select></label>
       <label className="filter-label task-assignee-filter"><span className="visually-hidden">按负责人筛选</span><select aria-label="按负责人筛选" value={assigneeFilter} disabled={membersLoading} onChange={event => { setAssigneeFilter(event.target.value); setPage(1); }}><option value="">全部负责人</option><option value="__unassigned__">未分派</option>{members.map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}</select></label>
       <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{view === 'board' && option.value === 'default' ? '默认（截止）' : option.label}</option>)}</select></label>
       {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
     </div>
     {membersError && <p className="hint task-filter-hint">成员筛选暂不可用：{membersError}</p>}
-    <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
-      {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} onOpen={task => setSelectedId(task.id)} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} />}
-    </div>
-    {total > 0 && <div className="pagination"><span>第 {page} / {totalPages} 页，共 {total} 项任务</span><div><button type="button" className="secondary compact" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>上一页</button><button type="button" className="secondary compact" disabled={page >= totalPages || loading} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一页</button></div></div>}
+    {view === 'list' ? <>
+      <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
+        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} onOpen={task => setSelectedId(task.id)} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} />}
+      </div>
+      {total > 0 && <div className="pagination"><span>第 {page} / {totalPages} 页，共 {total} 项任务</span><div><button type="button" className="secondary compact" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>上一页</button><button type="button" className="secondary compact" disabled={page >= totalPages || loading} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一页</button></div></div>}
+    </> : <ProjectTaskBoard
+      api={api}
+      projectId={projectId}
+      projectArchived={projectArchived}
+      currentUserId={currentUserId}
+      query={query}
+      statusFilter={status}
+      priority={priority}
+      assigneeFilter={assigneeFilter}
+      sort={sort}
+      refreshKey={refreshKey}
+      scrollSnapshot={boardScrollSnapshot}
+      onOpenTask={setSelectedId}
+      onRefresh={() => setRefreshKey(value => value + 1)}
+      onChanged={onChanged}
+      onNotice={message => { setNotice(message); if (message) setError(''); }}
+      onSessionExpired={onSessionExpired}
+    />}
     {showCreate && <CreateTaskDialog api={api} projectId={projectId} members={members} membersLoading={membersLoading} membersError={membersError} onSessionExpired={onSessionExpired} onClose={() => setShowCreate(false)} onCreated={task => { setShowCreate(false); setNotice(`任务 ${task.number} 已创建。`); setRefreshKey(value => value + 1); onChanged?.(); }} />}
   </section>;
 }

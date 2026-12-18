@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 
@@ -16,6 +16,10 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const user = { id: '1', username: 'tester', display_name: '测试用户' };
+async function logoutFromAccountMenu(interaction: ReturnType<typeof userEvent.setup>) {
+  await interaction.click(screen.getByRole('button', { name: /账号菜单/ }));
+  await interaction.click(within(await screen.findByRole('menu', { name: '账号菜单' })).getByRole('menuitem', { name: '退出登录' }));
+}
 function json(status: number, value?: object) {
   return new Response(value === undefined ? null : JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 }
@@ -41,7 +45,7 @@ describe('桌面登录会话', () => {
     await screen.findByText('你好，测试用户');
     expect(localStorage.getItem('flowdev.rememberedUsername')).toBe('tester');
     expect(bridge.stored).toBeNull();
-    await interaction.click(screen.getByRole('button', { name: '退出登录' }));
+    await logoutFromAccountMenu(interaction);
     await screen.findByText('登录工作空间');
     expect((screen.getByLabelText('登录名') as HTMLInputElement).value).toBe('tester');
     expect((screen.getByLabelText('密码') as HTMLInputElement).value).toBe('');
@@ -96,7 +100,7 @@ describe('桌面登录会话', () => {
     view.unmount();
     render(<App />);
     await screen.findByText('你好，测试用户');
-    await interaction.click(screen.getByRole('button', { name: '退出登录' }));
+    await logoutFromAccountMenu(interaction);
     await screen.findByText('登录工作空间');
     expect(bridge.stored).toBeNull();
   });
@@ -135,6 +139,34 @@ describe('桌面登录会话', () => {
     expect(bridge.stored).toBeNull();
   });
 
+  it('账号菜单展示身份，支持按 Esc 或点击外部收起', async () => {
+    bridge.stored = { server: 'https://example.com', token: 'existing-token' };
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { must_change_password: false, user })));
+    const interaction = userEvent.setup();
+    render(<App />);
+    await screen.findByText('你好，测试用户');
+    const trigger = screen.getByRole('button', { name: '账号菜单：测试用户' });
+    expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await interaction.click(trigger);
+    const menu = await screen.findByRole('menu', { name: '账号菜单' });
+    expect(within(menu).getByText('@tester')).toBeTruthy();
+    expect(within(menu).getByText('团队成员')).toBeTruthy();
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: '退出登录' }));
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    await interaction.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    await interaction.click(trigger);
+    expect(screen.getByRole('menu', { name: '账号菜单' })).toBeTruthy();
+    await interaction.click(screen.getByText('你好，测试用户'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('退出时删除凭据失败则保留当前登录并提示', async () => {
     bridge.stored = { server: 'https://example.com', token: 'existing-token' };
     vi.stubGlobal('fetch', vi.fn(async () => json(200, { must_change_password: false, user })));
@@ -142,7 +174,7 @@ describe('桌面登录会话', () => {
     render(<App />);
     await screen.findByText('你好，测试用户');
     bridge.failDelete = true;
-    await interaction.click(screen.getByRole('button', { name: '退出登录' }));
+    await logoutFromAccountMenu(interaction);
     await screen.findByRole('alert');
     expect(screen.getByRole('alert').textContent).toContain('无法删除保存的登录状态');
     expect(screen.getByText('你好，测试用户')).toBeTruthy();

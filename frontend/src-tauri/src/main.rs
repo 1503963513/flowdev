@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Manager, WindowEvent,
 };
+#[cfg(windows)]
+use tauri::Emitter;
 
 const SERVICE: &str = "com.flowdev.desktop";
 const ACCOUNT: &str = "remembered-session";
@@ -318,6 +320,63 @@ fn send_windows_notification(
 }
 
 #[tauri::command]
+fn send_macos_notification(
+    app: AppHandle,
+    id: i32,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (_, title, body) = desktop_notification_payload(id.to_string(), title, body)?;
+        let _ = app;
+        let mut notification = notify_rust::Notification::new();
+        notification
+            .summary(&title)
+            .body(&body)
+            .sound_name("Ping")
+            .id(id.to_string());
+        return notification.show().map(|_| ()).map_err(|error| error.to_string());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, id, title, body);
+        Err("此通知接口仅支持 macOS".into())
+    }
+}
+
+#[tauri::command]
+async fn macos_notification_permission(request: bool) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use mac_usernotifications::AuthorizationStatus;
+
+        if request {
+            if notify_rust::request_auth()
+                .await
+                .map_err(|error| format!("无法请求 macOS 通知权限：{error}"))?
+            {
+                return Ok("granted".into());
+            }
+        }
+        let settings = notify_rust::get_notification_settings()
+            .await
+            .map_err(|error| format!("无法读取 macOS 通知权限：{error}"))?;
+        return Ok(match settings.authorization_status {
+            AuthorizationStatus::Authorized | AuthorizationStatus::Provisional => "granted",
+            AuthorizationStatus::NotDetermined => "prompt",
+            AuthorizationStatus::Denied => "denied",
+            AuthorizationStatus::Ephemeral | AuthorizationStatus::Unknown => "unavailable",
+        }.into());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = request;
+        Err("此接口仅支持 macOS".into())
+    }
+}
+
+#[tauri::command]
 fn exit_app(app: AppHandle, exit: tauri::State<'_, ExitRequested>) -> Result<(), String> {
     exit.0.store(true, Ordering::SeqCst);
     app.exit(0);
@@ -334,6 +393,8 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            notify_rust::set_application("com.flowdev.desktop")?;
             let open_item = MenuItem::with_id(app, "open", "打开 FlowDev", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出 FlowDev", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
@@ -370,7 +431,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![save_session, load_session, delete_session, capture_primary_screen, save_image_download, save_account_credentials, exit_app, send_windows_notification, request_message_attention, clear_message_attention])
+        .invoke_handler(tauri::generate_handler![save_session, load_session, delete_session, capture_primary_screen, save_image_download, save_account_credentials, exit_app, send_windows_notification, send_macos_notification, macos_notification_permission, request_message_attention, clear_message_attention])
         .run(tauri::generate_context!())
         .expect("failed to start FlowDev");
 }

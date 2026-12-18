@@ -116,6 +116,9 @@ export function createDesktopNotifier(): DesktopNotifier {
     async permission() {
       if (!isTauri()) return 'unavailable';
       try {
+        if (devicePlatform() === 'macos') {
+          return normalizePermission(await invoke<string>('macos_notification_permission', { request: false }));
+        }
         const api = await plugin();
         return await api.isPermissionGranted() ? 'granted' : 'prompt';
       } catch {
@@ -125,6 +128,9 @@ export function createDesktopNotifier(): DesktopNotifier {
     async requestPermission() {
       if (!isTauri()) return 'unavailable';
       try {
+        if (devicePlatform() === 'macos') {
+          return normalizePermission(await invoke<string>('macos_notification_permission', { request: true }));
+        }
         const api = await plugin();
         return normalizePermission(await api.requestPermission());
       } catch {
@@ -134,9 +140,15 @@ export function createDesktopNotifier(): DesktopNotifier {
     async show(notification) {
       if (!isTauri() || !notification.title.trim()) return false;
       try {
-        const api = await plugin();
-        if (!(await api.isPermissionGranted())) return false;
-        if (devicePlatform() === 'windows') {
+        const platform = devicePlatform();
+        if (platform === 'macos') {
+          const permission = normalizePermission(await invoke<string>('macos_notification_permission', { request: false }));
+          if (permission !== 'granted') return false;
+        } else {
+          const api = await plugin();
+          if (!(await api.isPermissionGranted())) return false;
+        }
+        if (platform === 'windows') {
           await invoke('send_windows_notification', {
             id: notification.id,
             title: notification.title.slice(0, 120),
@@ -152,12 +164,10 @@ export function createDesktopNotifier(): DesktopNotifier {
           nativeIds.set(numericId, notification.id);
           reverseIds.set(notification.id, numericId);
         }
-        const sound = notificationSoundName();
-        api.sendNotification({
+        await invoke('send_macos_notification', {
           id: numericId,
           title: notification.title.slice(0, 120),
           body: notification.body.slice(0, 500),
-          ...(sound ? { sound } : {}),
         });
         return true;
       } catch {

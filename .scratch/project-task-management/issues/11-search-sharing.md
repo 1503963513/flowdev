@@ -26,3 +26,7 @@ Status: claimed
 - Windows NSIS 安装包构建并安装成功；已确认当前用户协议注册指向安装目录并传递完整链接，Windows Shell 调用链接可启动安装版客户端。独立 Chrome 点击本机页面中的任务链接后，安装版客户端成功启动；已确认父进程为 Chrome，启动参数包含完整任务链接。
 - 尚需验收 macOS 实机行为；任务保持进行中。
 
+## Comments
+
+- 2026-12-18：Mac Apple Silicon 客户端运行中通过 LaunchServices 打开 `flowdev://task/1`，成功定位任务；关闭主窗口后进程仍驻留，再次打开链接可唤回任务。冷启动及未登录后的链接处理尚未确认。
+

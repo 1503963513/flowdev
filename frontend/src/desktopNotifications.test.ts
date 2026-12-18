@@ -5,7 +5,7 @@ import { createDesktopNotifier, notificationSoundName } from './desktopNotificat
 const bridge = vi.hoisted(() => ({
   granted: true,
   sendNotification: vi.fn(),
-  invoke: vi.fn(async () => undefined),
+  invoke: vi.fn(async (command: string): Promise<string | undefined> => command === 'macos_notification_permission' ? 'granted' : undefined),
   listen: vi.fn(),
 }));
 
@@ -18,7 +18,10 @@ vi.mock('@tauri-apps/plugin-notification', () => ({
 }));
 
 describe('桌面通知提示音', () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); bridge.granted = true; bridge.invoke.mockResolvedValue(undefined); });
+  afterEach(() => {
+    vi.unstubAllGlobals(); vi.resetAllMocks(); bridge.granted = true;
+    bridge.invoke.mockImplementation(async (command: string): Promise<string | undefined> => command === 'macos_notification_permission' ? 'granted' : undefined);
+  });
 
   it('Windows 与 macOS 使用各自的系统提示音，浏览器环境不指定原生声音', () => {
     expect(notificationSoundName('windows')).toBe('Default');
@@ -54,10 +57,30 @@ describe('桌面通知提示音', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('macOS 继续使用插件和系统提示音', async () => {
+  it('macOS 通过原生通知服务发送并等待系统调用结果', async () => {
     vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Macintosh' });
     await expect(createDesktopNotifier().show({ id: 'notice-1', title: '新任务', body: '请查看详情' })).resolves.toBe(true);
-    expect(bridge.sendNotification).toHaveBeenCalledWith({ id: 1000, title: '新任务', body: '请查看详情', sound: 'Ping' });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(1, 'macos_notification_permission', { request: false });
+    expect(bridge.invoke).toHaveBeenCalledWith('send_macos_notification', { id: 1000, title: '新任务', body: '请查看详情' });
+    expect(bridge.sendNotification).not.toHaveBeenCalled();
+  });
+
+  it('macOS 查询现代通知中心权限并按需请求授权', async () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Macintosh' });
+    bridge.invoke.mockResolvedValueOnce('prompt');
+    bridge.invoke.mockResolvedValueOnce('granted');
+    const notifier = createDesktopNotifier();
+    await expect(notifier.permission()).resolves.toBe('prompt');
+    await expect(notifier.requestPermission()).resolves.toBe('granted');
+    expect(bridge.invoke).toHaveBeenNthCalledWith(1, 'macos_notification_permission', { request: false });
+    expect(bridge.invoke).toHaveBeenNthCalledWith(2, 'macos_notification_permission', { request: true });
+  });
+
+  it('macOS 原生通知调用失败时返回失败', async () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Macintosh' });
+    bridge.invoke.mockResolvedValueOnce('granted');
+    bridge.invoke.mockRejectedValueOnce(new Error('notification failed'));
+    await expect(createDesktopNotifier().show({ id: 'notice-1', title: '新任务', body: '请查看详情' })).resolves.toBe(false);
   });
 
   it('系统未授权时不发送通知，也不播放提示音', async () => {

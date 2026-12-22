@@ -66,6 +66,27 @@ async function switchToBoard(user: ReturnType<typeof userEvent.setup>) {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('项目任务看板', () => {
+  it('跨列子任务只嵌入一次，保留独立操作，单独筛选子任务时恢复独立卡片', async () => {
+    const user = userEvent.setup();
+    const parent = makeTask('pending', { id: 'parent', title: '准备发布' });
+    const child = makeTask('in_progress', { number: 'FD-000032', title: '核对配置', parent, can_submit: true });
+    const api = makeApi({ listProjectTasks: vi.fn(async (_: string, params: TaskListParams = {}) =>
+      page([parent, child].filter(item => item.status === params.status))) });
+    renderBoard(api);
+    await switchToBoard(user);
+    const children = await screen.findByRole('group', { name: 'FD-000031 的子任务' });
+    expect(within(children).getByText('核对配置')).toBeTruthy();
+    expect(screen.getAllByText('核对配置')).toHaveLength(1);
+    expect(within(children).getByRole('button', { name: '拖动任务 FD-000032 更换状态' })).toBeTruthy();
+    await user.click(within(children).getByRole('button', { name: '任务 FD-000032 快捷操作' }));
+    expect(screen.getByRole('menuitem', { name: '提交验收' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.selectOptions(screen.getByLabelText('按任务状态筛选'), 'in_progress');
+    expect(await screen.findByText('父任务 FD-000031')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开任务 FD-000032：核对配置' })).toBeTruthy();
+    expect(screen.queryByText('准备发布')).toBeNull();
+  });
+
   it('默认按四个状态分别加载并按截止时间排序；支持全部状态、已取消列和列内加载更多', async () => {
     const user = userEvent.setup();
     const pending = makeTask('pending', { id: 'p1', number: 'FD-000101', title: '待处理任务 1', due_at: '2026-12-20T08:00:00Z', priority: 'high' });
@@ -124,6 +145,7 @@ describe('项目任务看板', () => {
     expect(listProjectTasks.mock.calls.filter(call => (call[1] as { pageSize?: number }).pageSize === 20)).toHaveLength(4);
     await user.selectOptions(screen.getByLabelText('按负责人筛选'), '8');
     await user.selectOptions(screen.getByLabelText('按优先级筛选'), 'urgent');
+    await user.click(screen.getByRole('button', { name: '筛选' }));
     await user.selectOptions(screen.getByLabelText('任务排序'), 'updated_desc');
     await waitFor(() => expect(listProjectTasks).toHaveBeenLastCalledWith('7', expect.objectContaining({ status: 'completed', assignee_id: '8', priority: 'urgent', sort: 'updated_desc' })));
     const search = screen.getByPlaceholderText('搜索任务标题或编号');

@@ -1,0 +1,128 @@
+.project-detail-view {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: none;
+  gap: 16px;
+}
+.project-summary {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 16px 20px;
+  border: 1px solid #e4e8ef;
+  border-radius: 10px;
+  background: #fff;
+}
+.project-summary-info { min-width: 0; flex: 1 1 245px; }
+.project-summary-title, .project-summary-actions, .project-task-toolbar, .project-bulk-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-summary-title h3 { margin: 0; color: #202d41; font-size: 20px; line-height: 1.45; overflow-wrap: anywhere; }
+.project-summary-title .badge { padding: 3px 7px; font-size: 11px; }
+.project-summary-title .badge:not(.badge-warning) { background: #f2f4f7; color: #647288; }
+.project-summary-title .project-summary-back { display: grid; place-items: center; padding: 4px; margin-left: -4px; background: transparent; color: #738096; box-shadow: none; }
+.project-summary-title .project-summary-back:hover { color: #335ec2; background: #f1f5fb; }
+.project-summary .project-overview-meta { margin: 9px 0 0 27px; gap: 7px; }
+.project-summary .project-stack-avatar { width: 25px; height: 25px; margin-left: -4px; font-size: 10px; }
+.project-summary-actions { justify-content: flex-end; margin-left: auto; }
+.project-summary-actions button.secondary, .project-task-toolbar > button.secondary,
+.project-bulk-controls button, .task-tree-toolbar > button.secondary, .project-task-toolbar .project-tasks-create {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid #dce2eb;
+  background: #fff;
+  color: #344258;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px #22365306;
+}
+.project-summary-actions button.secondary:hover, .project-task-toolbar > button.secondary:hover,
+.project-task-toolbar .project-filter-toggle[aria-expanded=true], .task-tree-toolbar button.secondary:hover:not(:disabled) {
+  color: #305bb7; border-color: #c8d5ee; background: #f5f8ff;
+}
+.project-summary-actions .secondary span, .project-filter-toggle span { padding: 1px 4px; color: #66758a; border-radius: 5px; background: #f2f4f8; font-size: 11px; }
+.project-more { position: relative; }
+.project-summary-actions .project-more-trigger, .project-task-toolbar > button.project-filter-reset { width: 33px; padding: 0; }
+.project-more-panel {
+  position: absolute; z-index: 20; right: 0; top: calc(100% + 6px);
+  width: min(296px, 65vw); padding: 12px 6px 6px;
+  border: 1px solid #e1e6ef; border-radius: 9px; background: white;
+  box-shadow: 0 8px 26px #2037591c; color: #344258; font-size: 12px;
+}
+.project-more-panel strong { padding: 0 9px; }
+.project-more-panel .project-overview-description { margin: 6px 9px; padding-bottom: 10px; border-bottom: 1px solid #edf0f5; max-height: 28vh; overflow: auto; user-select: text; }
+.project-more-panel button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px; background: transparent; color: inherit; font: inherit; box-shadow: none; }
+.project-more-panel button:hover { background: #f2f6fc; }
+.project-tasks-panel { grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 18px; gap: 15px; }
+.project-task-toolbar { container: taskbar / inline-size; row-gap: 9px; column-gap: clamp(6px, .75vw, 12px); }
+.project-task-toolbar .task-view-switch, .task-tree-toolbar .task-view-switch { height: 33px; padding: 2px; background: #fbfcfe; border-color: #dce2eb; }
+.project-task-toolbar .task-view-switch button, .task-tree-toolbar .task-view-switch button { height: 27px; padding: 0 9px; font-size: 12px; font-weight: 550; }
+.project-tasks-panel .task-view-switch [aria-pressed=true] { color: #315ab1; background: #eaf1ff; box-shadow: none; }
+.project-task-search, .project-status-filter { position: relative; }
+.project-task-search { flex: 1 1 172px; max-width: 320px; min-width: min(164px, 100%); margin: 0; }
+.project-task-search > svg, .project-status-filter > svg { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); color: #718097; pointer-events: none; }
+.project-task-toolbar .filter-label { min-width: 0; width: 106px; }
+.project-task-toolbar .project-status-filter:has(svg) { width: 126px; }
+.project-task-toolbar .filter-label select, .project-task-toolbar .project-task-search input[type="search"],
+.project-advanced-filters .filter-label select, .project-advanced-filters .taxonomy-label-trigger {
+  height: 33px; width: 100%; min-width: 0; padding: 0 8px;
+  border: 1px solid #dce2eb; border-radius: 7px; background-color: #fff;
+  color: #36445a; text-overflow: ellipsis; font-size: 12px; font-weight: 500;
+}
+.project-task-toolbar .project-task-search input[type="search"], .project-task-toolbar .project-status-filter:has(svg) select { padding-left: 30px; }
+.project-task-search input::placeholder { color: #8794a7; font-weight: 400; }
+.project-task-toolbar .project-tasks-create { margin-left: auto; background: #3867db; border-color: #3867db; color: #fff; padding-inline: 14px; }
+.project-task-toolbar .project-tasks-create:hover { background: #2e58c1; }
+.project-advanced-filters[hidden] { display: none; }
+.project-tasks-panel .project-advanced-filters { border: none; background: transparent; padding: 0; margin: -4px 0 0; }
+.project-tasks-panel .project-advanced-filters > * { flex: 1 1 150px; max-width: 240px; min-width: min(130px, 100%); }
+.project-task-toolbar .project-filter-toggle span { color: #315ab1; background: #edf3ff; }
+.project-bulk-controls { margin-left: auto; color: #63748d; font-size: 12px; }
+.project-tasks-panel .pagination { background: none; padding: 0; border: none; }
+.project-tasks-panel .task-tree-toolbar { margin-bottom: 12px; }
+.project-tasks-panel .board-scroll { padding: 2px 0; }
+.board-columns[data-count="4"] { grid-template-columns: repeat(4, minmax(190px, 1fr)); }
+.board-card .board-card-top { flex-wrap: wrap; }
+.board-card .board-card-subtasks { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: #596a81; box-shadow: none; }
+.board-card .board-card-subtasks:hover { background: #eaf1ff; color: #315ab1; }
+.board-children { display: grid; gap: 5px; min-width: 0; }
+.board-child { min-width: 0; padding: 5px 7px 7px; border-radius: 6px; border: 1px solid #e7ebf1; background: #f8fafc; }
+.board-child.is-dragging { opacity: .35; }
+.board-child .board-card-top { gap: 1px; min-height: 20px; }
+.board-child .board-card-tool { min-width: 18px; width: 18px; height: 20px; }
+.board-child .task-number { font-size: 10px; padding: 0; border: none; background: transparent; }
+.board-child .board-child-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 6px; padding: 2px 0 0; width: 100%; background: none; box-shadow: none; font-size: 11px; font-weight: 500; color: #69778c; text-align: left; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
+.board-child-open strong { font-size: 12px; font-weight: 600; color: #35435b; }
+.board-child-open:hover strong { color: #315ab1; }
+@media (max-width: 980px) {
+  .project-summary-actions { margin-left: 0; justify-content: flex-start; width: 100%; }
+  .project-more { margin-left: auto; }
+}
+
+.project-tasks-panel .task-list-wrap:has(.task-tree-toolbar) { border: 0; border-radius: 0; overflow: visible; }
+.project-tasks-panel .task-tree-toolbar + .table-scroll { border: 1px solid #e5eaf3; border-radius: 9px; }
+.project-tasks-panel .board-scroll { container: taskboard / inline-size; }
+@container taskbar (max-width: 890px) {
+  .project-task-toolbar .project-tasks-create { order: -1; }
+  .project-task-toolbar .task-view-switch { order: -3; }
+  .project-task-toolbar .project-task-search { order: -2; flex-basis: calc(100% - 260px); max-width: none; }
+  .project-task-toolbar .filter-label { flex: 1 1 104px; }
+  .project-task-toolbar .project-status-filter:has(svg) { flex-basis: 125px; }
+}
+@container taskboard (max-width: 815px) {
+  .board-columns[data-count="4"] { gap: 8px; grid-template-columns: repeat(4, minmax(164px, 1fr)); min-width: 0; }
+  .board-column-cards { padding-inline: 5px; }
+  .board-card { padding-inline: 7px; }
+  .board-card .board-card-tool { width: 19px; min-width: 19px; }
+  .board-column-header { padding-inline: 9px; }
+}

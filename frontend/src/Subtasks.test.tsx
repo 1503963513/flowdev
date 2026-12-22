@@ -89,6 +89,16 @@ describe('子任务：父任务详情与独立处理', () => {
     expect(screen.getByRole('button', { name: '打开子任务 FD-000034：复测安装升级' }).textContent).toContain('王五（@carol）');
     expect(screen.getByText('父任务暂不能提交验收或取消')).toBeTruthy();
 
+    fireEvent.click(within(counts).getByRole('button', { name: '已完成 1' }));
+    expect(screen.getByRole('button', { name: '打开子任务 FD-000033：完成打包' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '打开子任务 FD-000034：复测安装升级' })).toBeNull();
+    fireEvent.click(within(counts).getByRole('button', { name: '全部 3' }));
+    fireEvent.click(screen.getByRole('tab', { name: /检查清单/ }));
+    expect(screen.getByRole('tab', { name: /检查清单/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('button', { name: '打开子任务 FD-000034：复测安装升级' })).toBeNull();
+    expect((screen.getByRole('button', { name: '提交验收' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: /子任务/ }));
+
     fireEvent.click(screen.getByRole('button', { name: '打开子任务 FD-000034：复测安装升级' }));
     expect(await screen.findByRole('heading', { name: '复测安装升级' })).toBeTruthy();
     expect(getTask).toHaveBeenLastCalledWith('34');
@@ -240,6 +250,22 @@ describe('子任务：列表、看板和我的待办标识', () => {
     const chip = screen.getByText('父任务 FD-000031');
     expect(chip.getAttribute('title')).toBe('父任务：FD-000031 发布客户端');
     expect(screen.getByText('支付平台')).toBeTruthy();
+  });
+
+  it('树形视图按本页父子关系展开收起，跨页父任务仍可识别', async () => {
+    const user = userEvent.setup();
+    const orphan = child({ id: '42', number: 'FD-000042', title: '跨页子任务', parent: { ...parentRef, id: 'other' } });
+    render(<TaskTable tasks={[marked, orphan, parentTask]} treeControls onOpen={vi.fn()} emptyMessage="无任务" />);
+    const rows = screen.getAllByRole('row');
+    const parentIndex = rows.findIndex(row => row.getAttribute('data-task-id') === parentTask.id);
+    expect(rows[parentIndex + 1].getAttribute('data-task-id')).toBe(marked.id);
+    expect(screen.getByText('跨页子任务')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /收起任务 FD-000031 的本页子任务/ }));
+    expect(screen.queryByText('带父任务的子任务')).toBeNull();
+    expect(screen.getByText('跨页子任务')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '平铺列表' }));
+    expect(screen.getByText('带父任务的子任务')).toBeTruthy();
+    expect(screen.getAllByText('父任务 FD-000031').length).toBeGreaterThan(0);
   });
 
   it('我的待办独立展示子任务并标明父任务', async () => {

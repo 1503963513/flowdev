@@ -151,11 +151,14 @@ export default function TaskSubtasks({ api, task, projectArchived, refreshToken,
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [creating, setCreating] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [members, setMembers] = useState<TaskUser[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState('');
   const requestId = useRef(0);
   const loadSubtasks = api.listSubtasks;
+
+  useEffect(() => { setStatusFilter('all'); }, [task.id]);
 
   const reload = useCallback(() => {
     const current = ++requestId.current;
@@ -231,21 +234,18 @@ export default function TaskSubtasks({ api, task, projectArchived, refreshToken,
       {progress.cancelled > 0 && <small>已取消 {progress.cancelled} 项，不计入进度分母。</small>}
     </div>}
 
-    {!loading && !error && progress.percent === null && <div className="task-subtask-empty-progress" role="status"><strong>暂无有效子任务</strong><span>{items.length === 0 ? '添加子任务后，这里会显示整体完成进度。' : `已取消 ${progress.cancelled} 项，暂无正在跟踪的子任务。`}</span></div>}
+    {!loading && !error && items.length > 0 && progress.percent === null && <div className="task-subtask-empty-progress" role="status"><strong>暂无有效子任务</strong><span>{items.length === 0 ? '添加子任务后，这里会显示整体完成进度。' : `已取消 ${progress.cancelled} 项，暂无正在跟踪的子任务。`}</span></div>}
 
-    {!loading && items.length > 0 && <div className="task-subtask-counts" aria-label="各状态子任务数量">{countStatuses.map(status => <span key={status} className={`task-subtask-count ${taskStatusClass({ status, assignee: status === 'pending' ? null : task.assignee })}`}>{status === 'pending' ? '待处理 / 待分派' : taskStatusLabels[status]} {progress.counts[status]}</span>)}</div>}
+    {!loading && items.length > 0 && <div className="task-subtask-counts" aria-label="各状态子任务数量"><button type="button" className={`task-subtask-count${statusFilter === 'all' ? ' is-active' : ''}`} aria-pressed={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>全部 {items.length}</button>{countStatuses.map(status => <button type="button" key={status} className={`task-subtask-count${statusFilter === status ? ' is-active' : ''}`} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>{status === 'pending' ? '待处理 / 待分派' : taskStatusLabels[status]} {progress.counts[status]}</button>)}</div>}
 
     {loading && items.length === 0 && <div className="task-subtasks-state">正在加载子任务…</div>}
     {error && <div className="task-subtasks-error" role="alert"><p>{error}</p><button type="button" className="secondary compact" onClick={reload}><RefreshCw size={13} aria-hidden="true" />重新加载</button></div>}
     {notice && <p className="notice task-subtasks-notice" role="status">{notice}</p>}
 
-    {blocking.length > 0 && <div className="task-subtask-blocker" role="status">
-      <TriangleAlert size={16} aria-hidden="true" />
-      <div><strong>父任务暂不能提交验收或取消</strong><p>仍有 {blocking.length} 项子任务未结束。请先完成或取消这些子任务；点击下方条目可打开处理。</p></div>
-    </div>}
+    {blocking.length > 0 && <div className="task-subtask-blocker" role="status"><TriangleAlert size={14} aria-hidden="true" /><span><strong>父任务暂不能提交验收或取消</strong>：仍有 {blocking.length} 项子任务未结束，请先完成或取消。</span></div>}
 
     {items.length > 0 && <ul className="task-subtask-list" aria-label="子任务列表">
-      {items.map(item => {
+      {items.filter(item => statusFilter === 'all' || item.status === statusFilter).map(item => {
         const blocked = blockingStatuses.includes(item.status);
         return <li key={item.id} className={`task-subtask-row${blocked ? ' is-blocking' : ''}`} data-subtask-status={item.status}>
           <button type="button" className="task-subtask-open" aria-label={`打开子任务 ${item.number}：${item.title}`} onClick={() => onOpenTask(item.id)}>
@@ -259,7 +259,8 @@ export default function TaskSubtasks({ api, task, projectArchived, refreshToken,
       })}
     </ul>}
 
-    {!loading && !error && items.length === 0 && <div className="task-subtasks-state task-subtasks-empty">还没有子任务。{canAdd ? '工作可以拆分时，从一个可独立分派和验收的子任务开始。' : !projectArchived && !task.parent ? '只有待处理或进行中的父任务可以新增子任务。' : ''}</div>}
+    {!loading && !error && items.length === 0 && <div className="task-subtasks-state task-subtasks-empty">还没有子任务。</div>}
+    {!loading && !error && items.length > 0 && statusFilter !== 'all' && progress.counts[statusFilter] === 0 && <div className="task-subtasks-state">此状态下暂无子任务。</div>}
 
     {creating && <CreateSubtaskDialog api={api} parent={task} members={members} membersLoading={membersLoading} membersError={membersError} onSessionExpired={onSessionExpired} onClose={() => setCreating(false)} onCreated={created => {
       setCreating(false);

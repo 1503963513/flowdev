@@ -103,9 +103,43 @@ function Harness({ api, notifier, onOpenTask, attention, pollIntervalMs = 60000 
 }
 
 describe('消息中心与桌面通知', () => {
-  beforeEach(() => { localStorage.clear(); });
+  beforeEach(() => {
+    localStorage.clear();
+    // jsdom does not implement the native dialog top layer.
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+  });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+  it('聚合相邻讨论，展开后独立跳转，组已读只同步组内未读项', async () => {
+    const discussion = { kind: 'comment.created', title: '任务有新讨论', body: '李四 在任务 FD-000002《测试》中发表了评论。' };
+    const fake = makeFakeApi([
+      makeItem({ ...discussion, id: '4' }), makeItem({ ...discussion, id: '3', read: true }), makeItem({ ...discussion, id: '2' }),
+      makeItem({ id: '1', kind: 'task.transferred', body: '张三 将任务 FD-000002《测试》转派给 李四。' }),
+    ]);
+    const interaction = userEvent.setup();
+    const onOpenTask = vi.fn();
+    render(<Harness api={fake.api} notifier={makeNotifier().notifier} onOpenTask={onOpenTask} />);
+    await screen.findByText('发表了 3 条评论');
+    expect(screen.getByText('流转：张三 → 李四')).toBeTruthy();
+    await interaction.click(screen.getByRole('button', { name: '讨论' }));
+    expect(screen.queryByText('流转：张三 → 李四')).toBeNull();
+    await interaction.click(screen.getByRole('button', { name: '展开 3 条' }));
+    expect(onOpenTask).not.toHaveBeenCalled();
+    const details = within(screen.getByRole('list', { name: '消息明细' }));
+    await interaction.click(details.getAllByRole('button', { name: '打开任务' })[1]);
+    expect(onOpenTask).toHaveBeenCalledWith('31', '3');
+    await interaction.click(screen.getByRole('button', { name: '收起' }));
+    await interaction.click(screen.getByRole('button', { name: '标为已读' }));
+    await waitFor(() => expect(screen.getByTestId('unread-count').textContent).toBe('1'));
+    expect(fake.markNotificationRead.mock.calls).toEqual([['4'], ['2']]);
+    expect(fake.markAllNotificationsRead).not.toHaveBeenCalled();
+    expect(onOpenTask).toHaveBeenCalledTimes(1);
+    await interaction.click(screen.getByRole('button', { name: '待验收' }));
+    await interaction.click(screen.getByRole('button', { name: '查看全部消息' }));
+    expect(screen.getByText('流转：张三 → 李四')).toBeTruthy();
+    expect(fake.listNotifications).toHaveBeenCalledTimes(1);
+  });
   it('首次加载不刷屏，实时消息弹出桌面通知，点击通知打开任务并同步已读', async () => {
     const first = makeItem({ id: '1', task_id: '31', body: '请查看复现步骤' });
     const second = makeItem({ id: '2', kind: 'comment.created', title: '任务讨论', body: '请确认这个修复方案', task_id: '32' });
@@ -222,7 +256,7 @@ describe('消息中心与桌面通知', () => {
     expect(screen.queryByLabelText('未读')).toBeNull();
 
     await interaction.click(screen.getByRole('tab', { name: /仅未读/ }));
-    await screen.findByText('没有未读消息。');
+    await screen.findByText('暂无未读消息');
     expect(screen.queryByText('普通任务消息')).toBeNull();
   });
 
@@ -245,6 +279,7 @@ describe('消息中心与桌面通知', () => {
     const interaction = userEvent.setup();
     const view = render(<Harness api={fake.api} notifier={firstNotifier.notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     await waitFor(() => expect((screen.getByRole('button', { name: '授权系统通知' }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.getByTestId('prompt-open').textContent).toBe('open');
     await interaction.click(screen.getByRole('button', { name: '授权系统通知' }));
@@ -265,6 +300,7 @@ describe('消息中心与桌面通知', () => {
     const secondNotifier = makeNotifier('granted');
     render(<Harness api={fake.api} notifier={secondNotifier.notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     expect((screen.getByLabelText('在此设备上弹出桌面通知') as HTMLInputElement).checked).toBe(false);
     await waitFor(() => expect(fake.updateNotificationDevice).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ desktop_enabled: false })));
   });
@@ -275,12 +311,16 @@ describe('消息中心与桌面通知', () => {
     const interaction = userEvent.setup();
     render(<Harness api={fake.api} notifier={notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
-    const summary = screen.getByText('设置与测试').closest('summary') as HTMLElement;
+    const summary = screen.getByRole('button', { name: /桌面通知.*已开启/ });
     expect(within(summary).getByText('桌面通知')).toBeTruthy();
     expect(within(summary).getByText('已开启')).toBeTruthy();
     expect(summary.textContent).not.toMatch(/[?\uFFFD]/);
     await interaction.click(summary);
-    expect(summary.closest('details')?.open).toBe(true);
+    expect(screen.getByRole('dialog', { name: '桌面通知设置与测试' })).toBeTruthy();
+    await interaction.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
+    expect(screen.getByRole('dialog', { name: '桌面通知设置与测试' })).toBeTruthy();
   });
 
   it('发送测试通知时先取得系统授权，只弹出系统通知和提示音，不计入消息列表', async () => {
@@ -289,6 +329,7 @@ describe('消息中心与桌面通知', () => {
     const interaction = userEvent.setup();
     render(<Harness api={fake.api} notifier={notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     await interaction.click(screen.getByRole('button', { name: '发送测试通知' }));
     await waitFor(() => expect(notifier.requestPermission).toHaveBeenCalledTimes(1));
     expect(notifier.show).toHaveBeenCalledWith({
@@ -308,6 +349,7 @@ describe('消息中心与桌面通知', () => {
     const interaction = userEvent.setup();
     render(<Harness api={fake.api} notifier={notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     await interaction.click(screen.getByRole('button', { name: '发送测试通知' }));
     await screen.findByText(/请先开启此设备的桌面通知/);
     expect(notifier.show).not.toHaveBeenCalled();
@@ -319,6 +361,7 @@ describe('消息中心与桌面通知', () => {
     const interaction = userEvent.setup();
     const view = render(<Harness api={fake.api} notifier={denied.notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     await interaction.click(screen.getByRole('button', { name: '发送测试通知' }));
     await screen.findByText(/系统未允许桌面通知/);
     expect(denied.notifier.show).not.toHaveBeenCalled();
@@ -330,6 +373,7 @@ describe('消息中心与桌面通知', () => {
     vi.mocked(failing.notifier.show).mockResolvedValueOnce(false);
     render(<Harness api={fake.api} notifier={failing.notifier} onOpenTask={vi.fn()} />);
     await screen.findByText('请查看任务 F-101');
+    await interaction.click(screen.getByRole('button', { name: '设置与测试' }));
     await interaction.click(screen.getByRole('button', { name: '发送测试通知' }));
     await screen.findByText(/测试通知发送失败/);
     expect(failing.notifier.show).toHaveBeenCalledTimes(1);

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { ArrowLeft, ExternalLink, GitBranch, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ellipsis, ExternalLink, GitBranch, ListChecks, Shapes, SquarePen, Tags, Users, X } from 'lucide-react';
 import { ApiError, ManagedUser, ProjectActivity, ProjectDetail, ProjectMember, ProjectRepository, ProjectRepositoryInput, ProjectsApi, TasksApi } from './api';
 import ProjectTasks from './ProjectTasks';
 import ProjectCategoriesPanel from './ProjectCategories';
@@ -192,6 +192,7 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
   const [loadError, setLoadError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [notice, setNotice] = useState('');
+  const [taskDetailOpen, setTaskDetailOpen] = useState(false);
   const [taskView, setTaskView] = useState<'list' | 'board'>('list');
   const [actionError, setActionError] = useState('');
   const [actionBusy, setActionBusy] = useState('');
@@ -206,6 +207,27 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState('');
   const nestedDialogWasOpen = useRef(false);
+
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    function closeOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !moreRef.current?.contains(event.target)) setMoreOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setMoreOpen(false);
+      moreButton.current?.focus();
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [moreOpen]);
 
   const managementOpen = managementPanel !== null;
   useEffect(() => {
@@ -223,7 +245,8 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
   }, [managementPanel, repoDialog, showAddMember, pending]);
 
   function openManagement(panel: 'repositories' | 'members' | 'categories' | 'labels' | 'templates') {
-    drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    drawerTrigger.current = moreOpen ? moreButton.current : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setMoreOpen(false);
     setManagementPanel(panel);
   }
 
@@ -385,25 +408,47 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
       : pending?.kind === 'delete-repository' ? '确认删除' : '确认移除';
 
   return <div className={`project-detail-view${taskView === 'board' ? ' is-board-view' : ''}`}>
-    <button type="button" className="link-button back-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />返回项目列表</button>
-    <div className="page-heading project-detail-heading">
-      <div><p className="eyebrow">项目空间</p><div className="detail-title-row"><h3>{project.name}</h3>
-        {project.archived && <span className="badge badge-warning">已归档</span>}
-        {project.is_project_admin ? <span className="badge badge-admin">项目管理员</span> : <span className="badge">成员</span>}
-        {isSystemAdmin && !project.is_project_admin && <span className="badge badge-admin">系统管理员</span>}
-      </div><p className="project-overview-description">{project.description || '暂无项目描述。'}</p><div className="project-overview-meta"><div className="project-avatar-stack" aria-label={`项目成员 ${members.length} 人`}>{members.slice(0, 6).map((member, index) => <span key={member.user_id} className={`project-stack-avatar project-stack-color-${index % 5}`} title={member.display_name} aria-hidden="true">{member.display_name.slice(0, 1).toUpperCase() || '?'}</span>)}{members.length > 6 && <span className="project-stack-avatar project-stack-more" aria-hidden="true">+{members.length - 6}</span>}</div><span>{members.length} 位成员</span><span>·</span><span>更新于 {formatDateTime(project.updated_at)}</span></div></div>
-      <div className="project-heading-actions">
-      <button type="button" className="secondary project-manage-button" onClick={() => openManagement('repositories')}><GitBranch size={14} aria-hidden="true" />Git 仓库 <span>{repositories.length}</span></button>
-      <button type="button" className="secondary project-manage-button" onClick={() => openManagement('members')}><Users size={14} aria-hidden="true" />团队成员管理 <span>{members.length}</span></button>
-      {canEditArchivedContent && !editing && <button type="button" className="secondary" onClick={beginEdit}>编辑项目资料</button>}
-      {canManage && <button type="button" className="secondary" disabled={confirmBusy} onClick={async () => { setActionError(''); if (!project.archived) { setConfirmError(''); setPending({ kind: 'archive-project' }); return; } try { await api.restoreProject(projectId); setNotice('项目已恢复，成员权限和截止提醒已按当前设置生效。'); setRefreshKey(value => value + 1); } catch (failure) { if (failure instanceof ApiError && failure.status === 401) { onSessionExpired(); return; } setActionError(errorText(failure, '项目状态更新失败。')); } }}>{project.archived ? '恢复项目' : '归档项目'}</button>}
-    </div>
-    </div>
+    {!taskDetailOpen && <header className="project-summary">
+      <div className="project-summary-info">
+        <div className="project-summary-title">
+          <button type="button" className="project-summary-back" onClick={onBack} title="返回项目列表" aria-label="返回项目列表"><ArrowLeft size={16} /></button>
+          <h3>{project.name}</h3>
+          {project.archived && <span className="badge badge-warning">已归档</span>}
+          <span className="badge">{project.is_project_admin ? '项目管理员' : '成员'}</span>
+          {isSystemAdmin && !project.is_project_admin && <span className="badge">系统管理员</span>}
+        </div>
+        <div className="project-overview-meta">
+          <div className="project-avatar-stack" aria-label={`项目成员 ${members.length} 人`}>
+            {members.slice(0, 6).map((member, index) => <span key={member.user_id} className={`project-stack-avatar project-stack-color-${index % 5}`} title={member.display_name} aria-hidden="true">{member.display_name.slice(0, 1).toUpperCase() || '?'}</span>)}
+            {members.length > 6 && <span className="project-stack-avatar project-stack-more" aria-hidden="true">+{members.length - 6}</span>}
+          </div>
+          <span>{members.length} 位成员</span><span>·</span><span>更新于 {formatDateTime(project.updated_at)}</span>
+        </div>
+      </div>
+      <div className="project-summary-actions">
+        <button type="button" className="secondary" onClick={() => openManagement('repositories')}><GitBranch size={14} />Git 仓库 <span>{repositories.length}</span></button>
+        <button type="button" className="secondary" onClick={() => openManagement('members')}><Users size={14} />团队成员管理 <span>{members.length}</span></button>
+        {canEditArchivedContent && !editing && <button type="button" className="secondary" onClick={beginEdit}><SquarePen size={14} />编辑项目资料</button>}
+      {canManage && <button type="button" className="secondary" disabled={confirmBusy} onClick={async () => { setActionError(''); if (!project.archived) { setConfirmError(''); setPending({ kind: 'archive-project' }); return; } try { await api.restoreProject(projectId); setNotice('项目已恢复，成员权限和截止提醒已按当前设置生效。'); setRefreshKey(value => value + 1); } catch (failure) { if (failure instanceof ApiError && failure.status === 401) { onSessionExpired(); return; } setActionError(errorText(failure, '项目状态更新失败。')); } }}>{project.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}{project.archived ? '恢复项目' : '归档项目'}</button>}
+        <div className="project-more" ref={moreRef} onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMoreOpen(false);
+        }}>
+          <button type="button" className="secondary project-more-trigger" ref={moreButton} aria-expanded={moreOpen} aria-label="更多项目资料" title="更多项目资料" onClick={() => setMoreOpen(open => !open)}><Ellipsis size={17} /></button>
+          {moreOpen && <div className="project-more-panel">
+            <strong>项目描述</strong>
+            <p className="project-overview-description">{project.description || '暂无项目描述。'}</p>
+            <button type="button" onClick={() => openManagement('categories')}><Shapes size={14} />任务分类</button>
+            <button type="button" onClick={() => openManagement('labels')}><Tags size={14} />任务标签</button>
+            <button type="button" onClick={() => openManagement('templates')}><ListChecks size={14} />清单模板</button>
+          </div>}
+        </div>
+      </div>
+    </header>}
     {project.archived && <p className="notice project-archived-notice">项目已归档，任务、资料、仓库和讨论均为只读，截止提醒已暂停；仍可管理成员和管理员。</p>}
     {notice && <p className="notice project-notice" role="status">{notice}</p>}
     {actionError && <div className="inline-error"><p className="error" role="alert">{actionError}</p><button type="button" className="secondary compact" onClick={refresh}>刷新数据</button></div>}
 
-    {editing && <section className="panel project-info-panel" aria-label="项目资料">
+    {editing && !taskDetailOpen && <section className="panel project-info-panel" aria-label="项目资料">
       <form className="compact-form" onSubmit={saveProjectInfo}>
         <div className="panel-heading"><div><p className="eyebrow">项目资料</p><h4>编辑项目信息</h4></div></div>
         <label>项目名称<input required autoFocus maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
@@ -413,7 +458,7 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
       </form>
     </section>}
 
-    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} onViewChange={setTaskView} externalRefreshKey={refreshKey} />}
+    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectName={project.name} onBackToProjects={onBack} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} onViewChange={setTaskView} onTaskDetailChange={setTaskDetailOpen} externalRefreshKey={refreshKey} />}
 
     {managementPanel && <div className="project-drawer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setManagementPanel(null); }}>
       <div ref={drawerRef} className="project-management-drawer" role="dialog" aria-modal="true" aria-label={managementPanel === 'repositories' ? 'Git 仓库管理' : managementPanel === 'members' ? '团队成员管理' : managementPanel === 'categories' ? '项目分类管理' : managementPanel === 'labels' ? '项目标签管理' : '检查清单模板管理'} aria-hidden={Boolean(repoDialog || showAddMember || pending) || undefined} inert={Boolean(repoDialog || showAddMember || pending) || undefined} onKeyDown={drawerKeyDown}>

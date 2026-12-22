@@ -1,8 +1,10 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Copy, KeyRound, ScrollText, Search, UserPlus, UsersRound } from 'lucide-react';
 import { ApiError, AccountsApi, isSystemAdmin, ManagedUser, OneTimePassword } from './api';
 import AccountDisableDialog from './AccountDisableDialog';
 import AccountImport from './AccountImport';
 import AdminAudit from './AdminAudit';
+import './account-console.css';
 
 type Props = {
   api: AccountsApi;
@@ -174,34 +176,31 @@ export default function AdminAccounts({ api, currentUserId, onSessionExpired, on
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasFilter = query !== '' || statusFilter !== 'all';
 
-  return <div className="accounts-page">
-    <div className="page-heading">
-      <div><p className="eyebrow">系统管理</p><h3>账号管理</h3><p className="hint">创建员工账号、处理账号状态与密码重置。系统管理员可管理所有账号。</p></div>
-      <button type="button" onClick={() => { setShowCreate(value => !value); setCreateError(''); }} disabled={busy}>{showCreate ? '收起' : '创建账号'}</button>
-    </div>
-
-    <div className="admin-utilities">
+  return <div className="accounts-page account-console">
+    <header className="account-console-heading account-console-tools">
+      <h3>账号管理</h3>
       <AccountImport api={api} onImported={() => { setQueryInput(''); setQuery(''); setStatusFilter('all'); setPage(1); refresh(); }} onSessionExpired={onSessionExpired} onAccessDenied={onAccessDenied} />
-      <button type="button" className="secondary admin-audit-toggle" onClick={() => setShowAudit(value => !value)}>{showAudit ? '收起审计日志' : '查看审计日志'}</button>
-    </div>
-    {showAudit && <AdminAudit api={api} onSessionExpired={onSessionExpired} onAccessDenied={onAccessDenied} />}
+      <button type="button" className="secondary account-audit-toggle" aria-expanded={showAudit} aria-controls="account-audit-region" onClick={() => setShowAudit(value => !value)}><ScrollText size={15} aria-hidden="true" />{showAudit ? '收起审计日志' : '查看审计日志'}</button>
+      <button type="button" className="account-create-button" onClick={() => { setShowCreate(value => !value); setCreateError(''); }} disabled={busy}><UserPlus size={15} aria-hidden="true" />{showCreate ? '收起' : '创建账号'}</button>
+    </header>
+    {showAudit && <div id="account-audit-region" className="account-audit-region"><AdminAudit api={api} onSessionExpired={onSessionExpired} onAccessDenied={onAccessDenied} /></div>}
 
-    {oneTime && <section className="one-time-panel" aria-label="临时密码">
-      <div><p className="eyebrow">仅显示一次</p><h4>{oneTime.display_name}（{oneTime.username}）的临时密码</h4>
+    {oneTime && <section className="one-time-panel account-secret-panel" aria-label="临时密码" aria-live="polite">
+      <div className="account-secret-content"><span className="account-secret-icon" aria-hidden="true"><KeyRound size={19} /></span><div><p className="eyebrow">仅显示一次</p><h4>{oneTime.display_name}（{oneTime.username}）的临时密码</h4>
         <code className="password-value" aria-label="临时密码值">{oneTime.temporary_password}</code>
         <p className="hint">请立即保存并交给员工。服务器不会再次显示该密码；首次登录后必须修改。关闭或重置后将无法查看。</p>
         {copyNotice && <p className="notice" role="status">{copyNotice}</p>}
-      </div>
-      <div className="one-time-actions"><button type="button" className="secondary" onClick={copyPassword}>复制临时密码</button><button type="button" className="secondary" onClick={() => { setOneTime(null); setCopyNotice(''); }}>我已保存</button></div>
+      </div></div>
+      <div className="one-time-actions"><button type="button" onClick={copyPassword}><Copy size={14} aria-hidden="true" />复制临时密码</button><button type="button" className="secondary" onClick={() => { setOneTime(null); setCopyNotice(''); }}>我已保存</button></div>
     </section>}
 
-    {showCreate && <section className="panel create-panel">
+    {showCreate && <section className="panel create-panel account-create-card">
       <div className="panel-heading"><div><p className="eyebrow">新成员</p><h4>创建账号</h4></div></div>
       <form className="inline-form" onSubmit={createAccount}>
         <label>登录名<input required value={username} maxLength={64} autoComplete="off" placeholder="例如 zhang.san" onChange={event => setUsername(event.target.value)} /></label>
         <label>显示名称<input required value={displayName} maxLength={100} autoComplete="off" placeholder="例如 张三" onChange={event => setDisplayName(event.target.value)} /></label>
         <label className="checkbox create-admin"><input type="checkbox" checked={makeAdmin} onChange={event => setMakeAdmin(event.target.checked)} />同时设为系统管理员</label>
-        <div className="form-actions"><button disabled={busy}>{busy ? '正在创建…' : '创建账号'}</button></div>
+        <div className="form-actions"><button disabled={busy}><UserPlus size={14} aria-hidden="true" />{busy ? '正在创建…' : '创建账号'}</button></div>
       </form>
       <p className="hint">创建后系统会生成一条临时密码，仅显示一次；员工首次登录时必须修改密码。</p>
       {createError && <p className="error" role="alert">{createError}</p>}
@@ -210,12 +209,12 @@ export default function AdminAccounts({ api, currentUserId, onSessionExpired, on
     {notice && <p className="notice" role="status">{notice}</p>}
     {actionError && <p className="error" role="alert">{actionError}</p>}
 
-    <section className="panel accounts-list">
+    <section className="panel accounts-list account-directory" aria-label="账号列表">
       <div className="list-toolbar">
-        <div>共 <strong>{total}</strong> 个账号</div>
+        <div className="account-list-count"><UsersRound size={16} aria-hidden="true" />共 <strong>{total}</strong> 个账号</div>
         <div className="list-controls">
           <label className="filter-label"><span className="visually-hidden">按账号状态筛选</span><select value={statusFilter} onChange={event => { setStatusFilter(event.target.value as 'all' | 'active' | 'disabled'); setPage(1); }}><option value="all">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option></select></label>
-          <label className="search-label"><span className="visually-hidden">搜索账号</span><input type="search" value={queryInput} placeholder="搜索登录名或显示名称" onChange={event => setQueryInput(event.target.value)} /></label>
+          <label className="search-label"><Search size={15} aria-hidden="true" /><span className="visually-hidden">搜索账号</span><input type="search" value={queryInput} placeholder="搜索登录名或显示名称" onChange={event => setQueryInput(event.target.value)} /></label>
         </div>
       </div>
       {loading && users.length === 0 ? <div className="empty">正在加载账号列表…</div>

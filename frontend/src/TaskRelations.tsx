@@ -12,6 +12,7 @@ type Props = {
   onSessionExpired: () => void;
   onOpenTask: (taskId: string) => void;
   onChanged: () => void;
+  onCountChange?: (count: number | null | 'error') => void;
 };
 
 const relationLabels: Record<TaskRelationType, string> = {
@@ -147,7 +148,7 @@ function AddRelationDialog({ api, task, existing, onClose, onCreated, onStale, o
   </div>;
 }
 
-export default function TaskRelations({ api, task, projectArchived, refreshToken, onSessionExpired, onOpenTask, onChanged }: Props) {
+export default function TaskRelations({ api, task, projectArchived, refreshToken, onSessionExpired, onOpenTask, onChanged, onCountChange }: Props) {
   const [items, setItems] = useState<TaskRelation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -183,6 +184,8 @@ export default function TaskRelations({ api, task, projectArchived, refreshToken
   }, [task.id, refreshToken, listRelations]);
 
   useEffect(() => { setAdding(false); setConfirmingId(''); setActionError(''); setNotice(''); }, [task.id]);
+
+  useEffect(() => { onCountChange?.(error ? 'error' : loading ? null : items.length); }, [items.length, loading, error, onCountChange]);
 
   const waiting = useMemo(() => items.filter(relation => relation.type === 'blocked_by' && relation.dependency_state === 'waiting'), [items]);
   const cancelled = useMemo(() => items.filter(relation => relation.type === 'blocked_by' && relation.dependency_state === 'cancelled'), [items]);

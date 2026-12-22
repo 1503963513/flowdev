@@ -1,0 +1,239 @@
+/* Account management: a compact administration workspace with one primary directory card. */
+.accounts-page.account-console {
+  container: account-console / inline-size;
+  width: 100%; max-width: 1120px; margin-inline: auto;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.account-console > .account-console-heading {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 3px 0 2px;
+}
+.account-console-heading h3 { margin: 0 auto 0 0; color: var(--ink); font-size: 21px; font-weight: 680; line-height: 30px; letter-spacing: -.025em; }
+.account-console-heading > section { order: 1; flex-basis: 100%; min-width: 0; }
+@container account-console (max-width: 445px) {
+  .account-console-heading > button.secondary { order: 1; flex: 1 1 auto; }
+  .account-console-heading > section { order: 2; }
+}
+.account-console-heading > .account-create-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 0 0 auto; width: auto; min-height: 32px; padding: 7px 12px;
+  border: 1px solid #3c5ec4; border-radius: 8px; background: var(--primary); color: #fff;
+  box-shadow: 0 1px 2px rgba(37, 68, 160, .18); font-size: 12px; font-weight: 570;
+}
+.account-create-button:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+.account-console-tools > button.secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 0 0 auto; width: auto; min-height: 31px; padding: 6px 11px;
+  border: 1px solid #dfe5ed; border-radius: 8px; background: #fff; color: #56657c;
+  box-shadow: 0 1px 2px rgba(24, 41, 72, .03); font-size: 12px; font-weight: 520;
+}
+.account-console-tools > button.secondary:hover { border-color: #cbd6e9; background: #f8faff; color: #3155ae; }
+.account-console-tools > .account-audit-toggle[aria-expanded="true"] { border-color: #c9d6ed; background: #f2f5fc; color: #3155ae; }
+
+/* Import, creation and credential disclosure share the same temporary form surface. */
+.account-console .create-panel,
+.account-console-tools > .create-panel {
+  margin: 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px;
+  background: #fff; box-shadow: 0 1px 3px rgba(20, 42, 82, .025);
+}
+.account-console-tools > .create-panel { flex: 0 0 100%; margin-top: 3px; }
+.account-console .create-panel > h4,
+.account-console .account-create-card .panel-heading h4 { margin: 0 0 4px; color: #263449; font-size: 15px; font-weight: 640; }
+.account-console .account-create-card .panel-heading { margin: 0; }
+.account-console .account-create-card .panel-heading .eyebrow { margin: 0 0 4px; color: #8996a9; font-size: 11px; }
+.account-console-tools > .create-panel > .hint { max-width: 760px; margin: 6px 0 0; color: #7f8ba0; font-size: 12px; line-height: 1.6; }
+.account-console-tools > .create-panel > form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; margin-top: 14px; }
+.account-console-tools > .create-panel > form > label { min-width: 0; color: #56657c; font-size: 12px; font-weight: 550; }
+.account-console-tools > .create-panel input[type="file"] { padding: 6px 8px; border-color: var(--line); border-radius: 8px; background: var(--surface-soft); color: #596981; font-size: 12px; }
+.account-console-tools > .create-panel > form > button { min-height: 32px; padding: 7px 12px; font-size: 12px; }
+.account-console-tools > .create-panel > .error { margin-top: 12px; font-size: 12px; }
+.account-console-tools > .password-value { max-width: 100%; }
+
+.account-console .create-panel.account-create-card { padding: 20px; }
+.account-console .account-create-card .inline-form {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end;
+  gap: 10px 14px; max-width: none; margin-top: 16px;
+}
+.account-console .account-create-card .inline-form > label:not(.checkbox) { min-width: 0; gap: 6px; color: #55647b; font-size: 12px; font-weight: 550; }
+.account-console .account-create-card input:not([type="checkbox"]) { min-height: 34px; padding: 7px 10px; border-color: var(--line); border-radius: 8px; background: var(--surface-soft); font-size: 13px; }
+.account-console .account-create-card .inline-form .checkbox {
+  display: inline-flex; align-items: center; align-self: center; justify-self: start; grid-column: 1;
+  gap: 7px; min-height: 34px; padding: 0; color: #5d6b80; font-size: 12px; font-weight: 500;
+}
+.account-console .account-create-card input[type="checkbox"] { width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--primary); }
+.account-console .account-create-card .inline-form .form-actions { grid-column: 2; align-self: end; justify-self: end; gap: 8px; margin: 0; }
+.account-console .account-create-card .form-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 118px; min-height: 34px; padding: 7px 13px; font-size: 12px; }
+.account-console .account-create-card > .hint { margin: 10px 0 0; color: #8490a3; font-size: 11.5px; line-height: 1.55; }
+.account-console .account-create-card > .error { margin-top: 10px; font-size: 12px; }
+
+.account-console .one-time-panel.account-secret-panel {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 22px;
+  margin: 0; padding: 19px 20px; border: 1px solid #d8e2f4; border-radius: 12px;
+  background: #f7f9fe; box-shadow: none;
+}
+.account-console .account-secret-content { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1; }
+.account-console .account-secret-icon { display: grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; background: #fff0d7; color: #ad6d0e; }
+.account-console .account-secret-content > div { min-width: 0; }
+.account-console .account-secret-panel .eyebrow { margin: 0; color: #a36a16; font-size: 10.5px; letter-spacing: .035em; }
+.account-console .account-secret-panel h4 { margin: 3px 0 9px; color: #253951; font-size: 15px; font-weight: 640; }
+.account-console .account-secret-panel .password-value { padding: 7px 10px; border: 1px solid #cdd8eb; border-radius: 7px; background: #fff; color: #243f74; font-family: var(--font-mono); font-size: 14px; font-weight: 600; letter-spacing: .015em; }
+.account-console .account-secret-panel .hint { max-width: 640px; margin: 9px 0 0; color: #6f7e93; font-size: 11.5px; line-height: 1.6; }
+.account-console .account-secret-panel .notice { margin-top: 8px; padding: 7px 9px; font-size: 11.5px; }
+.account-console .account-secret-panel .one-time-actions { flex-direction: column; gap: 7px; min-width: 126px; }
+.account-console .account-secret-panel .one-time-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 7px 11px; font-size: 12px; }
+.account-console > .notice,
+.account-console > .error { margin: 0; padding: 9px 12px; border-radius: 8px; font-size: 12px; line-height: 1.55; }
+.account-console > .notice { border: 1px solid #d2e6dc; background: #f1f8f4; color: #386853; }
+.account-console > .error { border: 1px solid #f1d5d8; background: #fff5f6; color: #aa3743; }
+
+/* The audit view opens in place, without competing with the primary account directory. */
+.account-audit-region { min-width: 0; }
+.account-console .account-audit-region > .accounts-page.audit-page {
+  width: 100%; max-width: none; margin: 0; display: grid; gap: 12px;
+}
+.accounts-page.account-console .audit-page > .page-heading { margin: 0; padding: 4px 1px 0; align-items: flex-start; }
+.accounts-page.account-console .audit-page > .page-heading .eyebrow { display: none; }
+.accounts-page.account-console .audit-page > .page-heading h3 { margin: 0 0 3px; color: #344257; font-size: 15px; font-weight: 630; letter-spacing: -.01em; }
+.accounts-page.account-console .audit-page > .page-heading .hint { margin: 0; color: #8a96a8; font-size: 11.5px; line-height: 1.55; }
+.accounts-page.account-console .audit-page .accounts-list { border-radius: 12px; }
+
+.account-console .account-directory .accounts-table th:nth-child(1) { width: 25%; }
+.account-console .account-directory .accounts-table th:nth-child(2) { width: 128px; }
+.account-console .account-directory .accounts-table th:nth-child(3) { width: 172px; }
+.account-console .account-directory .accounts-table th:nth-child(4) { width: 140px; }
+.account-console .account-directory .accounts-table th:nth-child(5) { width: 29%; }
+
+/* One white directory card: quiet headings, roomy rows and low-chroma state cues. */
+.accounts-page.account-console > .accounts-list.account-directory {
+  margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px;
+  background: #fff; box-shadow: 0 1px 3px rgba(20, 42, 82, .025);
+}
+.accounts-page.account-console .account-directory > .list-toolbar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px;
+  min-height: 55px; padding: 11px 18px; background: #fff; border-bottom: 1px solid var(--line-soft);
+}
+.account-console .account-list-count { display: inline-flex; align-items: center; gap: 5px; color: #78869b; font-size: 12px; white-space: nowrap; }
+.account-console .account-list-count svg { margin-right: 2px; color: #8998b1; }
+.account-console .account-list-count strong { color: #34455f; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.accounts-page.account-console .account-directory .list-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.accounts-page.account-console .account-directory .filter-label { flex: 0 1 116px; min-width: 104px; margin: 0; }
+.accounts-page.account-console .account-directory .filter-label select { min-height: 32px; padding: 6px 27px 6px 10px; border-color: var(--line); border-radius: 8px; background-color: var(--surface-soft); color: #56657b; font-size: 12px; }
+.accounts-page.account-console .account-directory .search-label { position: relative; display: block; flex: 0 1 238px; width: 238px; min-width: 180px; max-width: 100%; margin: 0; }
+.accounts-page.account-console .account-directory .search-label > svg { position: absolute; left: 10px; top: 50%; z-index: 1; color: #8895a8; transform: translateY(-50%); pointer-events: none; }
+.accounts-page.account-console .account-directory .search-label input { min-height: 32px; width: 100%; padding: 7px 9px 7px 31px; border-color: var(--line); border-radius: 8px; background: var(--surface-soft); color: #34445b; font-size: 12px; }
+.accounts-page.account-console .account-directory input:focus,
+.account-console .account-create-card input:focus,
+.account-console-tools input:focus { border-color: #7691dc; box-shadow: 0 0 0 3px rgba(66, 104, 213, .13); background: #fff; }
+
+.accounts-page.account-console .account-directory > .empty { margin: 0; padding: 48px 22px; border: 0; border-radius: 0; color: #8490a3; font-size: 12.5px; text-align: center; }
+.accounts-page.account-console .account-directory .table-scroll { overflow-x: auto; scrollbar-width: thin; }
+.account-console .accounts-table { width: 100%; min-width: 0; border-collapse: collapse; color: #40506a; font-size: 12.5px; }
+.account-console .accounts-table th { padding: 10px 18px; border-bottom: 1px solid var(--line-soft); background: #fbfcfe; color: #8a96a8; font-size: 11px; font-weight: 580; letter-spacing: .015em; text-align: left; white-space: nowrap; }
+.account-console .accounts-table td { padding: 12px 18px; border-bottom: 1px solid #eff2f6; color: #485a75; line-height: 1.45; vertical-align: middle; }
+.account-console .accounts-table tbody tr:last-child td { border-bottom: 0; }
+.account-console .accounts-table tbody tr { transition: background .12s ease; }
+.account-console .accounts-table tbody tr:hover { background: #f9fbff; }
+.account-console .accounts-table th:first-child,
+.account-console .accounts-table td:first-child { padding-left: 20px; }
+.account-console .accounts-table th:last-child,
+.account-console .accounts-table td:last-child { padding-right: 20px; }
+.account-console .user-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.account-console .user-cell > div { min-width: 0; overflow-wrap: anywhere; }
+.account-console .user-cell .avatar, .account-console .user-cell .self-tag { flex: none; }
+.account-console .user-cell .avatar { width: 34px; height: 34px; border-radius: 9px; background: #e9eefb; color: #48619f; font-size: 12px; font-weight: 650; }
+.account-console .user-cell .avatar-muted { background: #eef1f5; color: #8b96a7; }
+.account-console .user-cell strong { display: flex; align-items: center; gap: 6px; color: #26354b; font-size: 13px; font-weight: 620; }
+.account-console .user-cell small { margin-top: 2px; color: #8a96aa; font-size: 11.5px; }
+.account-console .self-tag { margin: 0; padding: 1px 5px; border-radius: 5px; background: #edf2fb; color: #5573b1; font-size: 10.5px; font-weight: 520; }
+.account-console .accounts-table .badge { padding: 3px 8px; border-radius: 6px; background: #f1f3f6; color: #68768b; font-size: 11px; font-weight: 520; line-height: 16px; }
+.account-console .accounts-table .badge-admin { background: #eaf0fd; color: #3e61af; }
+.account-console .accounts-table .badge-warning { background: #fff2dd; color: #986015; }
+.account-console .status-dot { width: 6px; height: 6px; margin-right: 6px; background: #abb5c2; box-shadow: 0 0 0 2px #f0f2f5; vertical-align: middle; }
+.account-console .status-dot.status-active { background: #35a575; box-shadow: 0 0 0 2px #e1f3eb; }
+.account-console .lock-note { display: block; margin-top: 4px; color: #ad681a; font-size: 11px; white-space: normal; }
+.account-console .expiry { display: block; margin-top: 3px; color: #919bad; font-size: 11px; white-space: normal; }
+.account-console .accounts-table .muted { color: #909baa; font-size: 11.5px; }
+.account-console .self-note { display: inline-block; max-width: 100%; color: #8b96a7; font-size: 11.5px; line-height: 1.5; }
+.account-console .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; white-space: nowrap; }
+.account-console .row-actions .link-button { padding: 5px 7px; border-radius: 6px; color: #5b6a81; font-size: 12px; font-weight: 520; text-decoration: none; }
+.account-console .row-actions .link-button:hover { background: #eef2f8; color: #314a7d; text-decoration: none; }
+.account-console .row-actions button[aria-label^="停用账号"] { color: #b34a56; }
+.account-console .row-actions button[aria-label^="停用账号"]:hover { background: #fff0f1; color: #a5303e; }
+.account-console .row-actions button[aria-label^="解除登录限制"] { color: #9d651b; }
+
+.accounts-page.account-console .account-directory > .pagination,
+.accounts-page.account-console .audit-page .accounts-list > .pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 11px 18px; border-top: 1px solid var(--line-soft); background: #fbfcfe; color: #8190a4; font-size: 11.5px;
+}
+.account-console .pagination > div { display: flex; gap: 6px; }
+.account-console .pagination button.compact { min-width: 0; padding: 6px 10px; border: 1px solid #e0e6ef; border-radius: 7px; background: #fff; color: #607188; font-size: 11.5px; box-shadow: none; }
+.account-console .pagination button.compact:not(:disabled):hover { border-color: #ced9ea; background: #f5f8fd; color: #3558aa; }
+
+/* Keep the embedded audit list consistent with the account directory. */
+.accounts-page.account-console .audit-page .accounts-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); background: #fff; box-shadow: 0 1px 3px rgba(20, 42, 82, .025); }
+.accounts-page.account-console .audit-page .list-toolbar { min-height: 50px; padding: 10px 18px; border-bottom: 1px solid var(--line-soft); background: #fff; color: #78869b; font-size: 12px; }
+.accounts-page.account-console .audit-page .list-toolbar strong { color: #34455f; font-weight: 650; }
+.accounts-page.account-console .audit-page .audit-filter { width: 160px; min-width: 150px; }
+.accounts-page.account-console .audit-page .audit-filter select { min-height: 31px; padding: 6px 25px 6px 9px; border-color: var(--line); border-radius: 8px; background: var(--surface-soft); font-size: 12px; }
+.accounts-page.account-console .audit-page .accounts-table { min-width: 0; }
+.accounts-page.account-console .audit-page .accounts-table td { vertical-align: top; }
+.accounts-page.account-console .audit-page .accounts-table td:last-child { min-width: 235px; max-width: 350px; }
+.accounts-page.account-console .audit-page .audit-time { color: #697a93; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.accounts-page.account-console .audit-page .audit-actor strong { color: #364a67; font-weight: 600; }
+.accounts-page.account-console .audit-page .audit-action { background: #edf2fb; color: #4864a2; }
+
+@container account-console (max-width: 940px) {
+  .account-console .audit-table, .account-console .audit-table tbody { display: block; }
+  .account-console .audit-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .account-console .audit-table tbody tr {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 14px 16px;
+  }
+  .account-console .audit-table tbody tr + tr { border-top: 1px solid var(--line-soft); }
+  .accounts-page.account-console .audit-page .audit-table tbody td {
+    min-width: 0; max-width: 100%; padding: 0; border: 0; overflow-wrap: anywhere;
+  }
+  .account-console .audit-table .audit-time { order: 1; margin-left: auto; font-size: 11.5px; }
+  .account-console .audit-table tbody td:last-child { order: 2; flex: 1 1 100%; color: var(--muted); }
+}
+@container account-console (max-width: 895px) {
+  .account-directory .accounts-table, .account-directory .accounts-table tbody { display: block; }
+  .account-directory .accounts-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .account-directory .accounts-table tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(76px, 20%) minmax(86px, 21%);
+    align-items: center; gap: 6px 14px; padding: 12px 16px;
+  }
+  .account-directory .accounts-table tbody tr + tr { border-top: 1px solid var(--line-soft); }
+  .account-console .account-directory .accounts-table tbody td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .account-directory .accounts-table td:last-child { grid-column: 1/-1; margin-left: 44px; }
+  .account-directory .accounts-table .row-actions { margin-left: -7px; }
+  .account-directory .accounts-table td:nth-child(4) > .muted::before { content: '密码'; }
+}
+@container account-console (max-width: 480px) {
+  .account-directory .accounts-table tbody tr { grid-template-columns: auto 1fr auto; }
+  .account-directory .accounts-table tbody td:first-child { grid-column: 1/-1; }
+  .account-directory .accounts-table tbody td:last-child { margin-left: 0; }
+}
+@container account-console (max-width: 760px) {
+  .accounts-page.account-console .account-directory .list-controls { justify-content: flex-start; width: 100%; }
+  .accounts-page.account-console .account-directory .search-label { flex: 1 1 210px; width: auto; max-width: none; }
+  .account-console .account-secret-panel { flex-wrap: wrap; }
+  .account-console .account-secret-panel .one-time-actions { flex-direction: row; flex: 0 1 100%; padding-left: 48px; }
+}
+@container account-console (max-width: 560px) {
+  .account-console .account-create-card { padding: 17px 16px; }
+  .account-console .account-create-card .inline-form { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .account-console .account-create-card .inline-form .form-actions { grid-column: 1; justify-self: start; }
+  .account-console .account-create-card .inline-form .checkbox { grid-column: 1; }
+  .account-console .account-console-tools > .create-panel { padding: 16px; }
+  .account-console .account-console-tools > .create-panel > form { grid-template-columns: minmax(0, 1fr); }
+  .account-console .account-console-tools > .create-panel > form > button { justify-self: start; }
+  .account-console .account-secret-panel { padding: 16px; gap: 14px; }
+  .account-console .account-secret-icon { display: none; }
+  .account-console .account-secret-panel .one-time-actions { padding-left: 0; }
+  .accounts-page.account-console .account-directory > .list-toolbar,
+  .accounts-page.account-console .audit-page .list-toolbar { padding-inline: 14px; }
+  .accounts-page.account-console .audit-page .audit-filter { flex: 1 1 100%; width: 100%; }
+  .accounts-page.account-console .account-directory > .pagination { padding-inline: 14px; }
+  .accounts-page.account-console .account-directory > .empty { padding: 38px 16px; }
+}

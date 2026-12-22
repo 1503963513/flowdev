@@ -116,7 +116,13 @@ describe('项目空间', () => {
     expect(screen.queryByRole('button', { name: '创建项目' })).toBeNull();
     await interaction.click(screen.getByRole('button', { name: '查看项目：项目甲' }));
     expect(await screen.findByRole('heading', { name: '项目甲' })).toBeTruthy();
+    const more = screen.getByRole('button', { name: '更多项目资料' });
+    expect(screen.queryByText('原有项目描述')).toBeNull();
+    await interaction.click(more);
     expect(screen.getByText('原有项目描述')).toBeTruthy();
+    await interaction.keyboard('{Escape}');
+    expect(document.activeElement).toBe(more);
+    expect(screen.queryByText('原有项目描述')).toBeNull();
     expect(screen.getByLabelText('项目成员 3 人').textContent).toBe('王李老');
     expect(screen.getByText('3 位成员')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();

@@ -24,6 +24,7 @@ import './style.css';
 import './workspace-refinement.css';
 import './task-taxonomy-filters.css';
 import './account-menu.css';
+import './project-workspace.css';
 import { taskIdFromLink } from './taskLinks';
 
 type SavedSession = { server: string; token: string };

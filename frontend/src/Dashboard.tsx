@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowUpRight,
+  ChartNoAxesColumn,
   ArrowLeftRight,
   ChevronDown,
   CircleAlert,
@@ -156,9 +158,7 @@ export default function Dashboard({
 
   const header = <header className="dashboard-heading">
     <div>
-      <p className="eyebrow">工作台 · 数据概览</p>
       <h3>你好，{displayName}</h3>
-      <p className="hint">查看你可访问项目的任务进展、临近截止和近期协作变化。</p>
     </div>
     <div className="dashboard-heading-actions">
       {data && <span className="dashboard-updated" title={formatDateTime(data.generated_at)} aria-live="polite"><Clock3 size={12} aria-hidden="true" />更新于 {formatUpdatedAt(data.generated_at)}</span>}
@@ -212,7 +212,7 @@ export default function Dashboard({
         return <article className={`dashboard-metric metric-${metric.tone}`} key={metric.key}>
           <div className="dashboard-metric-top"><span className="dashboard-metric-label">{metric.label}</span><span className="dashboard-metric-icon" aria-hidden="true"><Icon size={16} strokeWidth={1.9} /></span></div>
           <strong className="dashboard-metric-value">{metric.value}</strong>
-          <span className="dashboard-metric-hint">{metric.hint}</span>
+          <span className="dashboard-metric-hint" title={metric.hint}>{metric.hint}</span>
         </article>;
       })}
     </section>
@@ -220,7 +220,7 @@ export default function Dashboard({
     <div className="dashboard-primary-grid">
       <section className="dashboard-panel deadline-panel" aria-labelledby="dashboard-deadline-title">
         <div className="dashboard-panel-heading">
-          <div><h4 id="dashboard-deadline-title">截止关注</h4><p>按截止时间查看需要尽快推进的任务</p></div>
+          <h4 id="dashboard-deadline-title"><Clock3 size={16} aria-hidden="true" />截止关注</h4>
           <div className="deadline-tabs" role="tablist" aria-label="截止任务范围">
             <button type="button" role="tab" id="deadline-tab-due-soon" aria-selected={deadlineTab === 'due_soon'} aria-controls="dashboard-deadline-list" className={deadlineTab === 'due_soon' ? 'active' : ''} onClick={() => setDeadlineTab('due_soon')}>即将到期<span>{overview.due_soon}</span></button>
             <button type="button" role="tab" id="deadline-tab-overdue" aria-selected={deadlineTab === 'overdue'} aria-controls="dashboard-deadline-list" className={deadlineTab === 'overdue' ? 'active' : ''} onClick={() => setDeadlineTab('overdue')}>已逾期<span>{overview.overdue}</span></button>
@@ -237,9 +237,9 @@ export default function Dashboard({
               return <button type="button" className={`deadline-row deadline-row-${deadlineTab}`} key={task.id} onClick={() => onOpenTask(task.id)} aria-label={`打开任务 ${task.number}：${task.title}`}>
                 <span className="deadline-row-mark" aria-hidden="true">{deadlineTab === 'overdue' ? <CircleAlert size={16} /> : <Clock3 size={16} />}</span>
                 <span className="deadline-row-main">
-                  <strong>{task.title}</strong>
-                  <span className="deadline-row-meta"><span className="mono-ref">{task.number || '任务'}</span><span className="meta-separator">·</span><span className="meta-project">{task.project_name || '未知项目'}</span><span className="meta-separator">·</span><span>{taskAssigneeLabel(task)}</span></span>
-                  <span className="deadline-row-tags"><span className={`task-status ${taskStatusClass(task)}`}>{taskStatusLabel(task)}</span><span className={`task-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span></span>
+                  <strong title={task.title}>{task.title}</strong>
+                  <span className="deadline-row-details"><span className="deadline-row-meta"><span className="mono-ref">{task.number || '任务'}</span><span className="meta-separator">·</span><span className="meta-project">{task.project_name || '未知项目'}</span><span className="meta-separator">·</span><span>{taskAssigneeLabel(task)}</span></span>
+                  <span className="deadline-row-tags"><span className={`task-status ${taskStatusClass(task)}`}>{taskStatusLabel(task)}</span><span className={`task-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span></span></span>
                 </span>
                 <span className="deadline-row-time">
                   <strong>{relative?.text || (deadlineTab === 'overdue' ? '已逾期' : '即将到期')}</strong>
@@ -254,7 +254,7 @@ export default function Dashboard({
 
       <section className="dashboard-panel status-panel" aria-labelledby="dashboard-status-title">
         <div className="dashboard-panel-heading">
-          <div><h4 id="dashboard-status-title">任务状态分布</h4><p>未完成任务 · 你可访问的项目</p></div>
+          <h4 id="dashboard-status-title"><ChartNoAxesColumn size={16} aria-hidden="true" />任务状态分布</h4>
           <span className="dashboard-total-chip">共 {overview.unfinished} 项</span>
         </div>
         {statusTotal === 0 ? <div className="dashboard-empty status-empty">
@@ -275,15 +275,15 @@ export default function Dashboard({
           <div><span>已结束</span><strong>{finishedTotal}<small>完成 {byStatus.completed} · 取消 {byStatus.cancelled}</small></strong></div>
         </div>
         <div className="dashboard-panel-actions">
-          <button type="button" className="link-button" onClick={onOpenTasks}>打开我的待办 <span aria-hidden="true">→</span></button>
-          <button type="button" className="link-button" onClick={onOpenProjects}>浏览项目 <span aria-hidden="true">→</span></button>
+          <button type="button" className="link-button" onClick={onOpenTasks}>打开我的待办 <ArrowUpRight size={13} aria-hidden="true" /></button>
+          <button type="button" className="link-button" onClick={onOpenProjects}>浏览项目 <ArrowUpRight size={13} aria-hidden="true" /></button>
         </div>
       </section>
     </div>
 
     <section className="dashboard-panel activity-panel" aria-labelledby="dashboard-activity-title">
       <div className="dashboard-panel-heading">
-        <div><h4 id="dashboard-activity-title">协作动态</h4><p>近期任务指派、转派与状态流转</p></div>
+        <h4 id="dashboard-activity-title"><Activity size={16} aria-hidden="true" />协作动态</h4>
         {data.activities.length > 0 && <span className="dashboard-total-chip">最近 {data.activities.length} 条</span>}
       </div>
       {data.activities.length === 0 ? <div className="dashboard-empty activity-empty">
@@ -308,7 +308,7 @@ function ActivityRow({ entry, referenceMs, onOpenTask }: { entry: DashboardActiv
     <span className={`activity-icon activity-${activityTone(entry.action)}`} aria-hidden="true"><Icon size={15} strokeWidth={1.9} /></span>
     <span className="activity-body">
       <span className="activity-sentence"><strong>{entry.actor_name}</strong> {description.text}</span>
-      <span className="activity-task"><span className="mono-ref">{entry.task_number || '任务'}</span><span className="activity-task-title">{entry.task_title}</span></span>
+      <span className="activity-task"><span className="mono-ref">{entry.task_number || '任务'}</span><span className="activity-task-title" title={entry.task_title}>{entry.task_title}</span></span>
       {description.note && <span className="activity-note" title={description.note}>{description.note}</span>}
     </span>
     <span className="activity-time"><span>{entry.project_name}</span><time dateTime={entry.created_at} title={formatDateTime(entry.created_at)}>{timestamp}</time></span>

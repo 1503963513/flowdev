@@ -1,5 +1,5 @@
 ﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CornerUpLeft, Link2, Shapes, Tag, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, CornerUpLeft, FileText, Link2, ListChecks, ListTree, Pencil, Shapes, SlidersHorizontal, Tag, TriangleAlert } from 'lucide-react';
 import { Task, TaskPriority, TasksApi, TaskUser, UpdateTaskInput } from './api';
 import TaskHistory from './TaskHistory';
 import TaskSubtasks, { blockingSubtasks, emptySubtaskState, parentBlocksSubtaskReopen, type SubtaskState } from './TaskSubtasks';
@@ -16,6 +16,7 @@ import {
 import { useCurrentTime } from './useCurrentTime';
 import { taskLink } from './taskLinks';
 import './task-focus.css';
+import './task-detail-compact.css';
 
 type Props = {
   api: TasksApi;
@@ -26,6 +27,7 @@ type Props = {
   onChanged?: () => void;
   onLoaded?: (task: Task) => void;
   backLabel?: string;
+  projectBreadcrumb?: { name: string; onBackToProjects: () => void };
 };
 
 function EditTaskDialog({ api, task, onClose, onSaved, onSessionExpired }: {
@@ -329,7 +331,7 @@ function TaskActionDialog({ mode, api, task, onClose, onSaved, onStale, onSessio
   </div></div>;
 }
 
-export default function TaskDetailView({ api, taskId, currentUserId, onBack, onSessionExpired, onChanged, onLoaded, backLabel = '返回任务列表' }: Props) {
+export default function TaskDetailView({ api, taskId, currentUserId, onBack, onSessionExpired, onChanged, onLoaded, projectBreadcrumb, backLabel = '返回任务列表' }: Props) {
   const now = useCurrentTime();
   const [task, setTask] = useState<Task | null>(null);
   const [relatedIds, setRelatedIds] = useState<string[]>([]);
@@ -348,6 +350,10 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
   const [activityRevision, setActivityRevision] = useState(0);
   const [checklistSummary, setChecklistSummary] = useState<TaskChecklistSummary>(() => ({ ...emptyTaskChecklistSummary }));
   const [submitPrompt, setSubmitPrompt] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<'subtasks' | 'relations' | 'checklists' | null>(null);
+  const [relationCount, setRelationCount] = useState<number | null | 'error'>(null);
+  const handleRelationCount = useCallback((count: number | null | 'error') => setRelationCount(count), []);
+  useEffect(() => { setWorkspaceTab(null); setRelationCount(null); }, [activeTaskId]);
   const [subtaskState, setSubtaskState] = useState<SubtaskState>(emptySubtaskState);
   const handleSubtaskState = useCallback((next: SubtaskState) => setSubtaskState(next), []);
 
@@ -526,34 +532,43 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
   const submitBlocked = !task.parent && (blockingChildren.length > 0 || subtaskRestrictionPending);
   const cancelBlocked = !task.parent && (blockingChildren.length > 0 || subtaskRestrictionPending);
   const childReopenLocked = Boolean(task.parent && parentBlocksSubtaskReopen(task.parent) && (task.status === 'completed' || task.status === 'cancelled'));
+  const selectedWorkspaceTab = workspaceTab ?? (supportsSubtasks && subtaskState.items.length ? 'subtasks' : relationCount === 'error' || (typeof relationCount === 'number' && relationCount > 0) ? 'relations' : checklistSummary.checklistCount ? 'checklists' : supportsSubtasks ? 'subtasks' : api.listTaskRelations ? 'relations' : 'checklists');
   return <section className="panel task-detail-shell task-focus" aria-label="任务详情">
-    <div className="task-focus-topline">
-      <button type="button" className="link-button back-button" onClick={goBack}><ArrowLeft size={14} aria-hidden="true" />{effectiveBackLabel}</button>
-      <div className="task-focus-top-actions">
+    {submitBlocked && <span id="subtask-action-restriction" className="task-restriction-accessible">{subtaskRestrictionPending ? '正在检查子任务状态。' : '仍有未结束的子任务，请先完成或取消。'}</span>}
+    {projectBreadcrumb && <nav className="task-project-breadcrumb" aria-label="任务路径">
+      <button type="button" onClick={projectBreadcrumb.onBackToProjects}>项目列表</button><span aria-hidden="true">/</span>
+      <button type="button" onClick={onBack}>{projectBreadcrumb.name}</button><span aria-hidden="true">/</span>
+      {task.parent && <><button type="button" title={`打开父任务 ${task.parent.number} ${task.parent.title}`} onClick={() => openRelatedTask(task.parent!.id)}>{task.parent.title || task.parent.number}</button><span aria-hidden="true">/</span></>}
+      <span className="task-breadcrumb-current" title={task.title} aria-current="page">{task.parent ? `子任务（${task.title}）` : task.title}</span>
+    </nav>}
+    <header className="task-detail-heading task-focus-header">
+      <div className="task-focus-topline">
+      {(!projectBreadcrumb || relatedIds.length > 0) && <button type="button" className="link-button back-button" onClick={goBack}><ArrowLeft size={14} aria-hidden="true" />{effectiveBackLabel}</button>}
+      <div className="task-detail-title">
+        {task.parent && !projectBreadcrumb && <button type="button" className="task-parent-link" onClick={() => openRelatedTask(task.parent!.id)} title={`打开父任务 ${task.parent.number} ${task.parent.title}`}><CornerUpLeft size={13} aria-hidden="true" /><span>父任务 {task.parent.number || '详情'} · {task.parent.title || '查看父任务'}</span></button>}
+        <div className="task-number-line"><span className="task-number">{task.number}</span><span className={`task-status ${taskStatusClass(task)}`}>{statusText}</span><span className={`task-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span>{dueSoon && <span className="badge badge-warning">即将截止</span>}{overdue && <span className="badge badge-danger">已超期</span>}{task.project_archived && <span className="badge badge-warning">项目已归档</span>}</div>
+        <h3>{task.title}</h3>
+      </div>
+      <div className="task-heading-actions">
+        <div className="task-focus-top-actions">
         {refreshing && <span className="muted small-text">正在同步…</span>}
         <button type="button" className="secondary compact task-focus-copy" onClick={() => {
           void (async () => { try { await navigator.clipboard.writeText(`${taskLink(task.id)}\n请先安装 FlowDev 客户端并连接同一服务器；登录且有项目访问权限后即可打开任务。`); setNotice('任务链接和打开提示已复制。'); } catch { setActionError('无法复制链接，请检查系统剪贴板权限。'); } })();
         }}><Link2 size={13} aria-hidden="true" />复制任务链接</button>
-      </div>
-    </div>
-
-    <header className="task-detail-heading task-focus-header">
-      <div className="task-detail-title">
-        {task.parent && <button type="button" className="task-parent-link" onClick={() => openRelatedTask(task.parent!.id)} title={`打开父任务 ${task.parent.number} ${task.parent.title}`}><CornerUpLeft size={13} aria-hidden="true" /><span>父任务 {task.parent.number || '详情'} · {task.parent.title || '查看父任务'}</span></button>}
-        <div className="task-number-line"><span className="task-number">{task.number}</span><span className={`task-status ${taskStatusClass(task)}`}>{statusText}</span><span className={`task-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span>{dueSoon && <span className="badge badge-warning">即将截止</span>}{overdue && <span className="badge badge-danger">已超期</span>}{task.project_archived && <span className="badge badge-warning">项目已归档</span>}</div>
-        <h3>{task.title}</h3>
-      </div>
+        </div>
       <div className="task-detail-actions" aria-label="任务操作">
         {task.can_start && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => void runSimpleAction('start')}>{actionBusy === 'start' ? '正在开始…' : '开始处理'}</button>}
         {task.can_submit && <button type="button" className="compact" disabled={Boolean(actionBusy) || checklistSummary.loading || submitBlocked} aria-describedby={submitBlocked ? 'subtask-action-restriction' : undefined} onClick={() => void prepareSubmit()}>{actionBusy === 'submit' ? '正在提交…' : '提交验收'}</button>}
         {task.can_accept && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('accept'); }}>验收通过</button>}
         {task.can_reject && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('reject'); }}>验收退回</button>}
-        {task.can_edit && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setEditing(true); }}>编辑任务</button>}
+        {task.can_edit && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setEditing(true); }}><Pencil size={13} aria-hidden="true" />编辑任务</button>}
         {task.can_assign && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setAssigning(true); }}>分派负责人</button>}
-        {task.can_transfer && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('transfer'); }}>转派任务</button>}
+        {task.can_transfer && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('transfer'); }}><ArrowLeftRight size={13} aria-hidden="true" />转派任务</button>}
         {task.can_claim && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => void claim()}>{actionBusy === 'claim' ? '正在认领…' : '认领任务'}</button>}
         {task.can_reopen && <button type="button" className="compact" disabled={Boolean(actionBusy) || childReopenLocked} aria-describedby={childReopenLocked ? 'subtask-parent-reopen-lock' : undefined} onClick={() => { if (childReopenLocked) return; setActionError(''); setWorkflowDialog('reopen'); }}>重新打开</button>}
         {task.can_cancel && <button type="button" className="secondary compact task-cancel-button" disabled={Boolean(actionBusy) || cancelBlocked} aria-describedby={cancelBlocked ? 'subtask-action-restriction' : undefined} onClick={() => { if (cancelBlocked) return; setActionError(''); setWorkflowDialog('cancel'); }}>取消任务</button>}
+      </div>
+      </div>
       </div>
     </header>
 
@@ -566,16 +581,23 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
     <div className="task-focus-body">
       <div className="task-focus-primary">
         <article className="task-description-panel" aria-labelledby="task-description-title">
-          <p className="eyebrow">问题说明</p>
-          <h4 id="task-description-title">任务描述</h4>
+          <h4 id="task-description-title"><FileText size={15} aria-hidden="true" />任务描述</h4>
           <p className={`task-full-description${task.description ? '' : ' muted'}`}>{task.description || '暂无补充说明。'}</p>
         </article>
 
-        {supportsSubtasks && <TaskSubtasks api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onStateChange={handleSubtaskState} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} />}
+        <div className="task-workspace-card">
+          <div className="task-workspace-tabs" role="tablist" aria-label="任务协作">
+            {supportsSubtasks && <button type="button" role="tab" id="workspace-tab-subtasks" aria-controls="workspace-subtasks" aria-selected={selectedWorkspaceTab === 'subtasks'} onClick={() => setWorkspaceTab('subtasks')}><ListTree size={14} aria-hidden="true" />子任务 <span>{subtaskState.loaded ? subtaskState.items.length : '…'}</span></button>}
+            {Boolean(api.listTaskRelations) && <button type="button" role="tab" id="workspace-tab-relations" aria-controls="workspace-relations" aria-selected={selectedWorkspaceTab === 'relations'} onClick={() => setWorkspaceTab('relations')}><Link2 size={14} aria-hidden="true" />任务关联 <span aria-label={relationCount === 'error' ? '加载失败' : undefined}>{relationCount === 'error' ? '!' : relationCount ?? '…'}</span></button>}
+            <button type="button" role="tab" id="workspace-tab-checklists" aria-controls="workspace-checklists" aria-selected={selectedWorkspaceTab === 'checklists'} onClick={() => setWorkspaceTab('checklists')}><ListChecks size={14} aria-hidden="true" />检查清单 <span>{checklistSummary.loaded ? checklistSummary.checklistCount : '…'}</span></button>
+          </div>
+        {supportsSubtasks && <div role="tabpanel" id="workspace-subtasks" aria-labelledby="workspace-tab-subtasks" hidden={selectedWorkspaceTab !== 'subtasks'}><TaskSubtasks api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onStateChange={handleSubtaskState} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} /></div>}
 
-        {Boolean(api.listTaskRelations) && <TaskRelations key={task.id} api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} />}
+        {Boolean(api.listTaskRelations) && <div role="tabpanel" id="workspace-relations" aria-labelledby="workspace-tab-relations" hidden={selectedWorkspaceTab !== 'relations'}><TaskRelations onCountChange={handleRelationCount} key={task.id} api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} /></div>}
 
-        <TaskChecklists api={api} task={task} currentUserId={currentUserId} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onSummaryChange={setChecklistSummary} onChanged={() => { setActivityRevision(value => value + 1); onChanged?.(); }} />
+        <div role="tabpanel" id="workspace-checklists" aria-labelledby="workspace-tab-checklists" hidden={selectedWorkspaceTab !== 'checklists'}><TaskChecklists api={api} task={task} currentUserId={currentUserId} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onSummaryChange={setChecklistSummary} onChanged={() => { setActivityRevision(value => value + 1); onChanged?.(); }} /></div>
+
+        </div>
 
         <TaskImageGallery api={api} images={task.images ?? []} onSessionExpired={onSessionExpired} />
 
@@ -584,7 +606,7 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
 
       <div className="task-focus-sidebar">
         <aside className="task-meta-panel task-focus-properties" aria-label="任务信息">
-          <p className="eyebrow">任务属性</p>
+          <h4 className="task-properties-title"><SlidersHorizontal size={15} aria-hidden="true" />任务属性</h4>
           <dl className="task-meta-list">
             <div><dt>所属项目</dt><dd>{task.project_name}</dd></div>
             <div><dt>分类</dt><dd>{task.category ? <span className="task-category-value"><Shapes size={13} aria-hidden="true" />{task.category.name}</span> : <span className="task-category-empty">未分类</span>}</dd></div>

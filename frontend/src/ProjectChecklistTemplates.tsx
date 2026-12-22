@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ClipboardList, Copy, Eye, Globe2, Pencil, Plus, Trash, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardList, Copy, Eye, Globe2, ListChecks, Pencil, Plus, Trash, X } from 'lucide-react';
 import { ApiError, ChecklistTemplate, ChecklistTemplateInput, ChecklistTemplateScope, ProjectsApi } from './api';
 import { formatDateTime } from './taskPresentation';
 import './checklist-templates.css';
@@ -107,23 +107,34 @@ function sortTemplates(items: ChecklistTemplate[]): ChecklistTemplate[] {
 
 function TemplateSection({ scope, templates, loading, error, onRetry, canEdit, canCopy, busyId, onPreview, onEdit, onDelete, onCopy }: ColumnProps) {
   const system = scope === 'system';
-  return <section className="checklist-template-section" aria-labelledby={`${scope}-templates-title`}>
-    <div className="checklist-template-section-heading"><div><h5 id={`${scope}-templates-title`}>{system ? <Globe2 size={15} aria-hidden="true" /> : <ClipboardList size={15} aria-hidden="true" />}{system ? '系统模板' : '项目模板'}{!loading && !error && <span className="count-pill">{templates.length}</span>}</h5><p>{system ? '由系统管理员维护，所有成员可选择应用到任务；项目管理员可复制到自己的项目后调整。' : '仅用于当前项目，由项目管理员维护；应用时会复制一份独立清单。'}</p></div></div>
-    {loading ? <div className="empty compact-empty" role="status">正在加载{system ? '系统' : '项目'}模板…</div>
+  return <section className={`checklist-template-section is-${scope}`} aria-labelledby={`${scope}-templates-title`}>
+    <div className="checklist-template-section-heading">
+      <div className="checklist-template-section-title">
+        <span className="checklist-template-section-icon" aria-hidden="true">{system ? <Globe2 size={15} /> : <ClipboardList size={15} />}</span>
+        <h5 id={`${scope}-templates-title`}>{system ? '系统模板' : '项目模板'}</h5>
+        {!loading && !error && <span className="count-pill">{templates.length}</span>}
+      </div>
+      {!system && <p>仅用于当前项目，应用到任务后会生成一份独立清单。</p>}
+      {system && canCopy && <p>可复制到当前项目后调整。</p>}
+    </div>
+    {loading ? <div className="checklist-template-state" role="status">正在加载{system ? '系统' : '项目'}模板…</div>
       : error ? <div className="inline-error checklist-template-error"><p className="error" role="alert">{error}</p><button type="button" className="secondary compact" onClick={onRetry}>重新加载</button></div>
-        : templates.length === 0 ? <div className="empty compact-empty">{system ? '暂无系统模板。' : '项目还没有专属模板。可以新建一份空白模板，或从系统模板复制后按项目需要修改。'}</div>
+        : templates.length === 0 ? <div className="checklist-template-state is-empty">{system ? '暂无系统模板。' : '项目还没有专属模板。可以新建一份空白模板，或从系统模板复制后按项目需要修改。'}</div>
           : <div className="checklist-template-cards">{templates.map(template => <article key={template.id} className="checklist-template-card" data-template-id={template.id}>
             <div className="checklist-template-card-icon" aria-hidden="true"><ClipboardList size={16} /></div>
-            <div className="checklist-template-card-copy"><h6>{template.title}</h6><p>{template.items.length > 0 ? `${template.items.length} 个检查项${template.items[0]?.title ? ` · ${template.items[0].title}${template.items.length > 1 ? ' 等' : ''}` : ''}` : '暂无检查项'}</p>{template.updated_at && <small>更新于 {formatDateTime(template.updated_at)}</small>}</div>
+            <div className="checklist-template-card-copy">
+              <h6 title={template.title}>{template.title}</h6>
+              <p>{template.items.length > 0 ? <><span className="checklist-template-item-count"><ListChecks size={12} aria-hidden="true" />{template.items.length} 个检查项</span>{template.items[0]?.title && <span className="checklist-template-excerpt" title={template.items[0].title}>{template.items[0].title}{template.items.length > 1 ? ' 等' : ''}</span>}</> : '暂无检查项'}</p>
+              {template.updated_at && <small>更新于 {formatDateTime(template.updated_at)}</small>}
+            </div>
             <div className="checklist-template-card-actions">
-              <button type="button" className="secondary compact" aria-label={`预览模板：${template.title}`} onClick={() => onPreview(template)}><Eye size={13} aria-hidden="true" />预览</button>
+              <button type="button" className="secondary compact checklist-template-preview-action" aria-label={`预览模板：${template.title}`} onClick={() => onPreview(template)}><Eye size={13} aria-hidden="true" />预览</button>
               {system && canCopy && <button type="button" className="secondary compact" aria-label={`复制到项目：${template.title}`} disabled={Boolean(busyId)} onClick={() => onCopy(template)}><Copy size={13} aria-hidden="true" />{busyId === `copy:${template.id}` ? '正在复制…' : '复制到项目'}</button>}
-              {canEdit && <><button type="button" className="secondary compact" aria-label={`编辑模板：${template.title}`} disabled={Boolean(busyId)} onClick={() => onEdit(template)}><Pencil size={13} aria-hidden="true" />编辑</button><button type="button" className="link-button danger-link" aria-label={`删除模板：${template.title}`} disabled={Boolean(busyId)} onClick={() => onDelete(template)}><Trash size={13} aria-hidden="true" />删除</button></>}
+              {canEdit && <><button type="button" className="checklist-template-action" aria-label={`编辑模板：${template.title}`} disabled={Boolean(busyId)} onClick={() => onEdit(template)}><Pencil size={13} aria-hidden="true" />编辑</button><button type="button" className="checklist-template-action is-danger" aria-label={`删除模板：${template.title}`} title="删除模板" disabled={Boolean(busyId)} onClick={() => onDelete(template)}><Trash size={13} aria-hidden="true" /></button></>}
             </div>
           </article>)}</div>}
   </section>;
 }
-
 export default function ProjectChecklistTemplates({ api, projectId, canManage, archived, isSystemAdmin, onSessionExpired }: {
   api: ProjectsApi; projectId: string; canManage: boolean; archived: boolean; isSystemAdmin: boolean; onSessionExpired: () => void;
 }) {
@@ -188,8 +199,10 @@ export default function ProjectChecklistTemplates({ api, projectId, canManage, a
     <p className="hint checklist-template-panel-hint">模板是可复用的检查步骤。应用到任务后会生成独立清单，之后修改或删除模板都不会改变已有清单。</p>
     {notice && <p className="notice checklist-template-notice" role="status">{notice}</p>}
     {actionError && <div className="inline-error checklist-template-action-error"><p className="error" role="alert">{actionError}</p><button type="button" className="link-button" onClick={() => setActionError('')}>关闭提示</button></div>}
+    <div className="checklist-template-groups">
     <TemplateSection scope="project" templates={projectTemplates} loading={loading} error={projectError} onRetry={reload} canEdit={canManageProject} canCopy={false} busyId={busyId} onPreview={setPreview} onEdit={template => { setActionError(''); setEditor({ scope: 'project', template }); }} onDelete={template => { setDeleteError(''); setDeleting(template); }} onCopy={copyTemplate} />
     <TemplateSection scope="system" templates={systemTemplates} loading={loading} error={systemError} onRetry={reload} canEdit={canManageSystem} canCopy={canManageProject} busyId={busyId} onPreview={setPreview} onEdit={template => { setActionError(''); setEditor({ scope: 'system', template }); }} onDelete={template => { setDeleteError(''); setDeleting(template); }} onCopy={copyTemplate} />
+    </div>
     {archived && <p className="hint checklist-template-readonly">项目已归档，不能新建、修改、删除或复制项目模板；已有检查清单仍可查看。</p>}
     {!canManageProject && !archived && <p className="hint checklist-template-readonly">项目模板由项目管理员维护；你可以预览模板，并在有任务编辑权限时将其应用到任务。</p>}
     {editor && <TemplateEditorDialog key={`${editor.scope}:${editor.template?.id ?? 'new'}`} api={api} projectId={projectId} scope={editor.scope} template={editor.template} onSessionExpired={onSessionExpired} onClose={() => setEditor(null)} onSaved={message => { setEditor(null); setNotice(message); setReloadKey(value => value + 1); }} onStale={() => setReloadKey(value => value + 1)} />}
@@ -253,14 +266,14 @@ export function SystemChecklistTemplates({ api, onSessionExpired, onAccessDenied
 
   return <div className="checklist-templates-page">
     <div className="page-heading">
-      <div><p className="eyebrow">系统管理</p><h3>检查清单模板</h3><p className="hint">维护全公司可复用的标准检查步骤。模板不会绑定项目；成员预览并应用后会得到一份独立的任务清单。</p></div>
+      <h3>检查清单模板</h3>
       <button type="button" className="checklist-template-new" onClick={() => { setNotice(''); setActionError(''); setEditor(null); }}><Plus size={14} aria-hidden="true" />新建系统模板</button>
     </div>
     {notice && <p className="notice checklist-template-notice" role="status">{notice}</p>}
     {actionError && <div className="inline-error checklist-template-action-error"><p className="error" role="alert">{actionError}</p><button type="button" className="link-button" onClick={() => setActionError('')}>关闭提示</button></div>}
-    <section className="panel checklist-template-global-panel">
+    <section className="checklist-template-global-panel">
       <TemplateSection scope="system" templates={templates} loading={loading} error={error} onRetry={reload} canEdit canCopy={false} busyId={deleteBusy ? `delete:${deleting?.id ?? ''}` : ''} onPreview={setPreview} onEdit={template => { setActionError(''); setEditor(template); }} onDelete={template => { setDeleteError(''); setDeleting(template); }} onCopy={() => undefined} />
-      <p className="hint checklist-template-readonly">修改名称、调整顺序或删除模板，只影响之后的应用；已经生成的任务清单会保留原内容。</p>
+      <p className="hint checklist-template-readonly">系统模板供全公司使用，修改或删除后不影响已有任务清单。</p>
     </section>
     {editor !== undefined && <TemplateEditorDialog key={editor?.id ?? 'new'} api={api} projectId="" scope="system" template={editor ?? undefined} onSessionExpired={onSessionExpired} onClose={() => setEditor(undefined)} onSaved={message => { setEditor(undefined); setNotice(message); setReloadKey(value => value + 1); }} onStale={() => setReloadKey(value => value + 1)} />}
     {preview && <TemplatePreviewDialog template={preview} onClose={() => setPreview(null)} />}

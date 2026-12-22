@@ -1,6 +1,6 @@
 ﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreateTaskInput, Task, TaskListParams, TaskPriority, TaskSort, TaskStatus, TasksApi, TaskUser } from './api';
-import { Columns3, List, Plus } from 'lucide-react';
+import { Columns3, Filter, List, Plus, Search, SquarePen, X } from 'lucide-react';
 import TaskDetailView from './TaskDetail';
 import ProjectTaskBoard, { type BoardScrollSnapshot } from './ProjectTaskBoard';
 import TaskTable from './TaskTable';
@@ -16,10 +16,13 @@ import { deadlineReminderHint, failureStatus, fromDateTimeLocal, taskErrorText, 
 type Props = {
   api: TasksApi;
   projectId: string;
+  projectName?: string;
+  onBackToProjects?: () => void;
   projectArchived: boolean;
   currentUserId: string;
   onSessionExpired: () => void;
   onChanged?: () => void;
+  onTaskDetailChange?: (open: boolean) => void;
   onViewChange?: (view: 'list' | 'board') => void;
   externalRefreshKey?: number;
 };
@@ -112,8 +115,9 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
   </div></div>;
 }
 
-export default function ProjectTasks({ api, projectId, projectArchived, currentUserId, onSessionExpired, onChanged, onViewChange, externalRefreshKey = 0 }: Props) {
+export default function ProjectTasks({ api, projectId, projectName, onBackToProjects, projectArchived, currentUserId, onSessionExpired, onChanged, onViewChange, onTaskDetailChange, externalRefreshKey = 0 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useEffect(() => { onTaskDetailChange?.(selectedId !== null); return () => onTaskDetailChange?.(false); }, [selectedId, onTaskDetailChange]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -124,6 +128,7 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [sort, setSort] = useState<TaskSort>('default');
   const [taxonomy, setTaxonomy] = useState<TaskTaxonomySelection>({ category: '', labelIds: [], unlabeled: false });
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [taxonomyLabelsOpened, setTaxonomyLabelsOpened] = useState(false);
   const [members, setMembers] = useState<TaskUser[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
@@ -245,42 +250,58 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   };
 
   if (selectedId) {
-    return <TaskDetailView key={selectedId} api={api} taskId={selectedId} currentUserId={currentUserId} backLabel="返回项目任务" onBack={() => { setNotice(''); setSelectedId(null); setRefreshKey(value => value + 1); }} onSessionExpired={onSessionExpired} onChanged={() => { setRefreshKey(value => value + 1); onChanged?.(); }} />;
+    return <TaskDetailView key={selectedId} api={api} taskId={selectedId} currentUserId={currentUserId} projectBreadcrumb={projectName && onBackToProjects ? { name: projectName, onBackToProjects } : undefined} backLabel="返回项目任务" onBack={() => { setNotice(''); setSelectedId(null); setRefreshKey(value => value + 1); }} onSessionExpired={onSessionExpired} onChanged={() => { setRefreshKey(value => value + 1); onChanged?.(); }} />;
   }
 
   const emptyText = filtersActive
     ? '没有符合筛选条件的任务，请调整筛选条件或搜索词。'
     : projectArchived ? '项目已归档，当前没有符合条件的任务。' : '项目中还没有任务。项目成员可以创建并分派或认领任务。';
 
-  return <section className="panel project-tasks-panel" aria-labelledby="project-tasks-title">
-    <div className="panel-heading project-tasks-heading">
-      <div><p className="eyebrow">任务协作</p><h4 id="project-tasks-title">项目任务 {view === 'list' && <span className="count-pill">{total}</span>}</h4><p className="hint">{view === 'list' ? '默认展示未完成任务，可按状态、负责人和优先级筛选。' : '按任务状态查看进展，拖动卡片更新状态；搜索、负责人和优先级筛选同时生效。'}</p></div>
-      <div className="project-tasks-actions">
-        <div className="task-view-switch" role="group" aria-label="任务视图">
-          <button type="button" aria-pressed={view === 'list'} onClick={() => changeView('list')}><List size={14} aria-hidden="true" />列表</button>
-          <button type="button" aria-pressed={view === 'board'} onClick={() => changeView('board')}><Columns3 size={14} aria-hidden="true" />看板</button>
-        </div>
-        {!projectArchived && <button type="button" className="project-tasks-create" onClick={() => { setNotice(''); setError(''); setShowCreate(true); }}><Plus size={14} aria-hidden="true" />新建任务</button>}
+  const advancedCount = Number(sort !== 'default') + Number(Boolean(taxonomy.category)) + Number(taxonomy.unlabeled || taxonomy.labelIds.length > 0);
+  const bulkControls = !projectArchived && api.bulkUpdateTasks && <div className="project-bulk-controls">
+    <span aria-live="polite" className={bulkSelection.length ? '' : 'visually-hidden'}>已选择 {bulkSelection.length} 项</span>
+    <button type="button" className="secondary compact" disabled={loading || !bulkSelection.length || bulkSelection.length > 100}
+      onClick={() => { setTaxonomyLabelsOpened(true); setBulkTasks(tasks.filter(task => bulkSelection.includes(task.id))); }}>
+      <SquarePen size={14} aria-hidden="true" />批量修改
+    </button>
+  </div>;
+
+  return <section className="panel project-tasks-panel" aria-label="项目任务">
+    <div className="project-task-toolbar" role="search" aria-label="筛选项目任务">
+      <div className="task-view-switch" role="group" aria-label="任务视图">
+        <button type="button" aria-pressed={view === 'list'} onClick={() => changeView('list')}><List size={14} aria-hidden="true" />列表</button>
+        <button type="button" aria-pressed={view === 'board'} onClick={() => changeView('board')}><Columns3 size={14} aria-hidden="true" />看板</button>
       </div>
+      <label className="project-task-search">
+        <Search size={15} aria-hidden="true" />
+        <input type="search" aria-label="搜索任务标题或编号" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} />
+      </label>
+      <button type="button" className="secondary project-filter-toggle" aria-expanded={filtersOpen} aria-controls="project-advanced-filters" onClick={() => setFiltersOpen(open => !open)}>
+        <Filter size={14} aria-hidden="true" />筛选{advancedCount > 0 && <span>{advancedCount}</span>}
+      </button>
+      <label className="filter-label project-status-filter">
+        {view === 'board' && <List size={14} aria-hidden="true" />}
+        <select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | 'all' | TaskStatus); setPage(1); }}>
+          {taskStatusOptions.map(option => <option key={option.value || 'active'} value={option.value}>{view === 'board' && option.value === '' ? '按状态分组' : option.label}</option>)}
+        </select>
+      </label>
+      <label className="filter-label task-assignee-filter"><span className="visually-hidden">按负责人筛选</span><select aria-label="按负责人筛选" value={assigneeFilter} disabled={membersLoading} onChange={event => { setAssigneeFilter(event.target.value); setPage(1); }}><option value="">全部负责人</option><option value="__unassigned__">未分派</option>{members.map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}</select></label>
+      <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
+      {filtersActive && <button type="button" className="secondary project-filter-reset" onClick={clearFilters} aria-label="清除筛选" title="清除筛选"><X size={15} aria-hidden="true" /></button>}
+      {!projectArchived && <button type="button" className="project-tasks-create" onClick={() => { setNotice(''); setError(''); setShowCreate(true); }}><Plus size={15} aria-hidden="true" />新建任务</button>}
+    </div>
+    <div className="task-filters project-advanced-filters" id="project-advanced-filters" hidden={!filtersOpen}>
+      <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{view === 'board' && option.value === 'default' ? '默认（截止）' : option.label}</option>)}</select></label>
+      <TaskTaxonomyFilters categories={taxonomyOptions.categories} labels={taxonomyOptions.labels} selection={taxonomy} loading={taxonomyOptions.loading} onOpenOptions={() => setTaxonomyLabelsOpened(true)} onChange={next => { setTaxonomy(next); setPage(1); }} />
     </div>
     {projectArchived && <p className="notice task-notice">项目已归档，任务仅供查看，不能新增或修改。</p>}
     {notice && <p className="notice task-notice" role="status">{notice}</p>}
     {error && <div className="inline-error task-inline-error"><p className="error" role="alert">{error}</p><button type="button" className="secondary compact" onClick={reload}>重新加载</button></div>}
-    <div className={`task-filters${view === 'board' ? ' is-board' : ''}`} role="search" aria-label="筛选项目任务">
-      <label className="search-label task-search"><span className="visually-hidden">搜索任务标题或编号</span><input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} /></label>
-      <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | 'all' | TaskStatus); setPage(1); }}>{taskStatusOptions.map(option => <option key={option.value || 'active'} value={option.value}>{view === 'board' && option.value === '' ? '未取消任务' : option.label}</option>)}</select></label>
-      <label className="filter-label task-assignee-filter"><span className="visually-hidden">按负责人筛选</span><select aria-label="按负责人筛选" value={assigneeFilter} disabled={membersLoading} onChange={event => { setAssigneeFilter(event.target.value); setPage(1); }}><option value="">全部负责人</option><option value="__unassigned__">未分派</option>{members.map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}</select></label>
-      <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{view === 'board' && option.value === 'default' ? '默认（截止）' : option.label}</option>)}</select></label>
-      <TaskTaxonomyFilters categories={taxonomyOptions.categories} labels={taxonomyOptions.labels} selection={taxonomy} loading={taxonomyOptions.loading} onOpenOptions={() => setTaxonomyLabelsOpened(true)} onChange={next => { setTaxonomy(next); setPage(1); }} />
-      {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
-    </div>
     {taxonomyOptions.error && <p className="hint task-filter-hint task-taxonomy-message" role="status">分类与标签筛选选项未完整加载：{taxonomyOptions.error}<button type="button" className="link-button" onClick={taxonomyOptions.retry}>重试</button></p>}
     {membersError && <p className="hint task-filter-hint">成员筛选暂不可用：{membersError}</p>}
     {view === 'list' ? <>
-      {!projectArchived && api.bulkUpdateTasks && <div className="row-actions"><span>已选择 {bulkSelection.length} 项</span><button type="button" className="secondary compact" disabled={loading || bulkSelection.length === 0 || bulkSelection.length > 100} onClick={() => { setTaxonomyLabelsOpened(true); setBulkTasks(tasks.filter(task => bulkSelection.includes(task.id))); }}>批量修改</button></div>}
       <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
-        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} onOpen={task => { setBulkSelection([]); setSelectedId(task.id); }} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} selection={!projectArchived && api.bulkUpdateTasks ? { ids: bulkSelection, disabled: loading, onToggle: id => setBulkSelection(current => current.includes(id) ? current.filter(item => item !== id) : current.length < 100 ? [...current, id] : current), onToggleAll: () => setBulkSelection(tasks.every(task => bulkSelection.includes(task.id)) ? [] : tasks.slice(0, 100).map(task => task.id)) } : undefined} />}
+        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable treeControls toolbarActions={bulkControls} tasks={tasks} onOpen={task => { setBulkSelection([]); setSelectedId(task.id); }} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} selection={!projectArchived && api.bulkUpdateTasks ? { ids: bulkSelection, disabled: loading, onToggle: id => setBulkSelection(current => current.includes(id) ? current.filter(item => item !== id) : current.length < 100 ? [...current, id] : current), onToggleAll: () => setBulkSelection(tasks.every(task => bulkSelection.includes(task.id)) ? [] : tasks.slice(0, 100).map(task => task.id)) } : undefined} />}
       </div>
       {total > 0 && <div className="pagination"><span>第 {page} / {totalPages} 页，共 {total} 项任务</span><div><button type="button" className="secondary compact" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>上一页</button><button type="button" className="secondary compact" disabled={page >= totalPages || loading} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一页</button></div></div>}
     </> : <ProjectTaskBoard

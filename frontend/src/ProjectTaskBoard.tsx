@@ -4,7 +4,7 @@ import {
   closestCorners, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable,
   useSensor, useSensors, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { CalendarClock, CheckCheck, CircleAlert, Clock3, Ellipsis, GripVertical, Play, RotateCcw, Send, UserCheck, UserRound, X } from 'lucide-react';
+import { CalendarClock, CheckCheck, CircleAlert, Clock3, Ellipsis, GripVertical, Inbox, ListTree, Play, RotateCcw, Send, UserCheck, UserRound, X } from 'lucide-react';
 import { ApiError, Task, TaskListParams, TaskPriority, TaskSort, TaskStatus, TasksApi } from './api';
 import {
   boardActionLabels, boardDropIntent, boardMenuActions, boardStatusesForFilter,
@@ -12,7 +12,7 @@ import {
 } from './taskBoardModel';
 import {
   deadlineRelative, deadlineReminderHint, failureStatus, formatTaskDue, fromDateTimeLocal,
-  taskDeadlineState, taskErrorText, taskPriorityClass, taskPriorityLabel, taskStatusLabels, toDateTimeLocal,
+  taskDeadlineState, taskErrorText, taskPriorityClass, taskPriorityLabel, taskStatusLabel, taskStatusLabels, toDateTimeLocal,
 } from './taskPresentation';
 import { summarizeTaskChecklists, taskChecklistsFrom } from './TaskChecklists';
 import { useCurrentTime } from './useCurrentTime';
@@ -103,14 +103,44 @@ function columnEmptyText(filtersActive: boolean): string {
 type BoardCardProps = {
   task: Task;
   now: number;
-  busy: boolean;
-  actionsOpen: boolean;
   onOpen: (task: Task) => void;
   onOpenMenu: (task: Task, trigger: HTMLButtonElement) => void;
   onDragStart: () => void;
 };
 
-function BoardCard({ task, now, busy, actionsOpen, onOpen, onOpenMenu, onDragStart }: BoardCardProps) {
+type CardGroup = { task: Task; children: Task[] };
+
+// Keep pagination and status totals on the server's original rows. Only move a
+// child into its parent once both are present in the current filtered results.
+function groupBoardCards(statuses: TaskStatus[], columns: Partial<Record<TaskStatus, ColumnState>>) {
+  const parents = new Map<string, CardGroup>();
+  const groups = new Map<TaskStatus, CardGroup[]>();
+  for (const status of statuses) {
+    for (const task of columns[status]?.items ?? []) {
+      if (!task.parent && !task.parent_task_id) parents.set(task.id, { task, children: [] });
+    }
+  }
+  for (const status of statuses) {
+    const cards: CardGroup[] = [];
+    for (const task of columns[status]?.items ?? []) {
+      const parent = parents.get(task.parent?.id ?? task.parent_task_id ?? '');
+      if (parent) parent.children.push(task);
+      else cards.push(parents.get(task.id) ?? { task, children: [] });
+    }
+    groups.set(status, cards);
+  }
+  return groups;
+}
+
+type BoardGroupProps = BoardCardProps & {
+  subtasks?: Task[];
+  busyTaskId: string;
+  menuTaskId: string;
+};
+
+function BoardCard({ task, now, subtasks, busyTaskId, menuTaskId, onOpen, onOpenMenu, onDragStart }: BoardGroupProps) {
+  const busy = task.id === busyTaskId;
+  const actionsOpen = task.id === menuTaskId;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `board-task-${task.id}`,
     data: { task },
@@ -121,27 +151,44 @@ function BoardCard({ task, now, busy, actionsOpen, onOpen, onOpenMenu, onDragSta
   const dueSoon = deadlineState === 'due_soon';
   const relative = dueSoon ? deadlineRelative(task.due_at, now)?.text ?? '' : '';
   const actions = boardMenuActions(task);
+  const tools = <div className="board-card-tools">
+        {!task.project_archived && <button type="button" className="board-card-tool board-drag-handle" aria-label={`拖动任务 ${task.number} 更换状态`} title="拖到其他列以更新任务状态" disabled={busy} ref={setActivatorNodeRef} {...attributes} {...listeners} onPointerDown={event => { onDragStart(); listeners?.onPointerDown?.(event); }}><GripVertical size={14} aria-hidden="true" /></button>}
+        {actions.length > 0 && <button type="button" className="board-card-tool" aria-label={`任务 ${task.number} 快捷操作`} aria-haspopup="menu" aria-expanded={actionsOpen} disabled={busy} onClick={event => onOpenMenu(task, event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button>}
+      </div>;
+  if (!subtasks) return <article ref={setNodeRef} className={`board-child${isDragging ? ' is-dragging' : ''}`} data-task-id={task.id} data-task-status={task.status}>
+    <div className="board-card-top"><span className="task-number">{task.number}</span>{tools}</div>
+    <button type="button" className="board-child-open" aria-label={`打开任务 ${task.number}：${task.title}`} onClick={() => onOpen(task)} disabled={busy}>
+      <strong>{task.title}</strong>
+      <span>{taskStatusLabel(task)} · {task.assignee?.display_name ?? '未分派'}{overdue ? ' · 已超期' : dueSoon ? ' · 即将截止' : ''}</span>
+    </button>
+  </article>;
+  const progress = task.subtask_progress;
+  const childTotal = progress?.total || subtasks.length;
+  const childCompleted = progress?.completed ?? subtasks.filter(child => child.status === 'completed').length;
   return <article ref={setNodeRef} className={`board-card${isDragging ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}${overdue ? ' is-overdue' : ''}`} data-task-id={task.id} data-task-status={task.status}>
     <div className="board-card-top">
       <span className="task-number">{task.number}</span>
       {task.category && <span className="task-category-chip">{task.category.name}</span>}
       {overdue && <span className="board-card-flag is-overdue"><CircleAlert size={11} aria-hidden="true" />已超期</span>}
       {dueSoon && <span className="board-card-flag is-due-soon"><Clock3 size={11} aria-hidden="true" />即将截止</span>}
-      <div className="board-card-tools">
-        {!task.project_archived && <button type="button" className="board-card-tool board-drag-handle" aria-label={`拖动任务 ${task.number} 更换状态`} title="拖到其他列以更新任务状态" disabled={busy} ref={setActivatorNodeRef} {...attributes} {...listeners} onPointerDown={event => { onDragStart(); listeners?.onPointerDown?.(event); }}><GripVertical size={14} aria-hidden="true" /></button>}
-        {actions.length > 0 && <button type="button" className="board-card-tool" aria-label={`任务 ${task.number} 快捷操作`} aria-haspopup="menu" aria-expanded={actionsOpen} disabled={busy} onClick={event => onOpenMenu(task, event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button>}
-      </div>
+      {tools}
     </div>
     {task.parent && <span className="task-parent-chip board-card-parent" title={`父任务：${task.parent.number} ${task.parent.title}`}>父任务 {task.parent.number}</span>}
     <button type="button" className="board-card-open" aria-label={`打开任务 ${task.number}：${task.title}`} onClick={() => onOpen(task)} disabled={busy}>
       <strong>{task.title}</strong>
     </button>
+    {childTotal > 0 && <button type="button" className="board-card-subtasks" onClick={() => onOpen(task)} title="打开父任务查看全部子任务">
+      <ListTree size={13} aria-hidden="true" />子任务 {childCompleted}/{childTotal}
+    </button>}
+    {subtasks.length > 0 && <div className="board-children" role="group" aria-label={`${task.number} 的子任务`}>
+      {subtasks.map(child => <BoardCard key={child.id} task={child} now={now} busyTaskId={busyTaskId} menuTaskId={menuTaskId} onOpen={onOpen} onOpenMenu={onOpenMenu} onDragStart={onDragStart} />)}
+    </div>}
     {task.labels && task.labels.length > 0 && <div className="task-label-row board-card-labels" aria-label="任务标签">{task.labels.map(label => <span className="task-label-chip" key={label.id}>{label.name}</span>)}</div>}
-    <div className={`board-card-due${overdue ? ' overdue' : dueSoon ? ' due-soon' : ''}`}>
+    {task.due_at && <div className={`board-card-due${overdue ? ' overdue' : dueSoon ? ' due-soon' : ''}`}>
       <CalendarClock size={12} aria-hidden="true" />
       <time dateTime={task.due_at ?? undefined}>{task.due_at ? formatTaskDue(task) : '未设置截止时间'}</time>
       {dueSoon && relative && <small>{relative}</small>}
-    </div>
+    </div>}
     <footer className="board-card-footer">
       {task.assignee ? <span className="board-card-assignee" title={`负责人：${task.assignee.display_name}${!task.assignee.active ? '（账号已停用）' : ''}`}><span className="avatar avatar-small">{task.assignee.display_name.slice(0, 1).toUpperCase() || '?'}</span><span>{task.assignee.display_name}</span></span> : <span className="board-card-unassigned"><UserRound size={13} aria-hidden="true" />未分派</span>}
       <span className={`task-priority board-card-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span>
@@ -163,6 +210,7 @@ function BoardCardOverlay({ task, now }: { task: Task; now: number }) {
 type ColumnProps = {
   status: TaskStatus;
   state?: ColumnState;
+  cards: CardGroup[];
   now: number;
   filtersActive: boolean;
   activeTask: Task | null;
@@ -177,7 +225,7 @@ type ColumnProps = {
   onRetry: (status: TaskStatus) => void;
 };
 
-function BoardColumn({ status, state, now, filtersActive, activeTask, overStatus, projectArchived, busyTaskId, menuTaskId, onOpenTask, onOpenMenu, onTaskPointerDown, onLoadMore, onRetry }: ColumnProps) {
+function BoardColumn({ status, state, cards, now, filtersActive, activeTask, overStatus, projectArchived, busyTaskId, menuTaskId, onOpenTask, onOpenMenu, onTaskPointerDown, onLoadMore, onRetry }: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: columnId(status), data: { status } });
   const label = taskStatusLabels[status];
   const dropIntent = activeTask ? boardDropIntent(activeTask, status, projectArchived) : null;
@@ -195,13 +243,17 @@ function BoardColumn({ status, state, now, filtersActive, activeTask, overStatus
     <div className="board-column-cards" role="list" aria-label={`${label}任务`}>
       {state?.loading && items.length === 0 && <div className="board-column-state" role="status"><span className="board-loading-dot" aria-hidden="true" />正在加载任务…</div>}
       {!state?.loading && state?.error && items.length === 0 && <div className="board-column-state board-column-error"><CircleAlert size={16} aria-hidden="true" /><span>{state.error}</span><button type="button" className="secondary compact" onClick={() => onRetry(status)}>重新加载</button></div>}
-      {!state?.loading && !state?.error && items.length === 0 && <div className="board-column-state"><span>{columnEmptyText(filtersActive)}</span></div>}
-      {items.map(task => <div key={task.id} role="listitem"><BoardCard task={task} now={now} busy={busyTaskId === task.id} actionsOpen={menuTaskId === task.id} onOpen={onOpenTask} onOpenMenu={onOpenMenu} onDragStart={onTaskPointerDown} /></div>)}
+      {!state?.loading && !state?.error && cards.length === 0 && <div className="board-column-state">
+        <Inbox size={20} aria-hidden="true" />
+        <span>{items.length ? `${items.length} 项子任务已显示在父卡片中` : projectArchived || filtersActive ? columnEmptyText(filtersActive) : '拖入卡片以更新状态'}</span>
+      </div>}
+      {cards.map(({ task, children }) => <div key={task.id} role="listitem">
+        <BoardCard task={task} subtasks={children} now={now} busyTaskId={busyTaskId} menuTaskId={menuTaskId} onOpen={onOpenTask} onOpenMenu={onOpenMenu} onDragStart={onTaskPointerDown} />
+      </div>)}
       {remaining > 0 && !state?.loading && <div className="board-column-more">
         {state?.error && <p className="board-more-error" role="alert">{state.error}</p>}
         <button type="button" className="secondary compact" disabled={state?.loadingMore} onClick={() => onLoadMore(status)}>{state?.loadingMore ? '正在加载…' : `加载更多（还有 ${remaining} 项）`}</button>
       </div>}
-      {remaining === 0 && items.length > 0 && <span className="board-column-end">已显示全部</span>}
     </div>
     {feedbackClass && feedback && feedback.kind !== 'noop' && <div className={`board-drop-message${feedback.kind === 'invalid' ? ' invalid' : ''}`} role="status">{feedback.kind === 'invalid' ? feedback.reason : feedback.kind === 'direct' ? (feedback.action === 'start' ? '松开以开始处理' : '松开以提交验收') : feedback.mode === 'accept' ? '松开以验收' : feedback.mode === 'reject' ? '松开以退回' : feedback.mode === 'reopen' ? '松开以重新打开' : '松开以取消任务'}</div>}
   </section>;
@@ -297,6 +349,7 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
   const menuRef = useRef<HTMLDivElement>(null);
   const restoredSnapshot = useRef(false);
   const visibleStatuses = useMemo(() => boardStatusesForFilter(statusFilter), [statusFilter]);
+  const groupedCards = useMemo(() => groupBoardCards(visibleStatuses, columns), [visibleStatuses, columns]);
   const filtersActive = Boolean(query || statusFilter || priority || assigneeFilter || hasTaskTaxonomyFilter(taxonomy));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -550,12 +603,12 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveTask(null); setOverStatus(null); }}>
       <div ref={boardScrollRef} className={`board-scroll${activeTask ? ' is-dragging' : ''}`} aria-label="任务看板" aria-describedby="board-keyboard-hint">
         <div className="board-columns" data-count={visibleStatuses.length}>
-          {visibleStatuses.map(status => <BoardColumn key={status} status={status} state={columns[status]} now={now} filtersActive={filtersActive} activeTask={activeTask} overStatus={overStatus} projectArchived={projectArchived} busyTaskId={busyTaskId} menuTaskId={menu?.task.id ?? ''} onOpenTask={openTask} onOpenMenu={openMenu} onTaskPointerDown={() => setMenu(null)} onLoadMore={status => void loadMore(status)} onRetry={status => void retryColumn(status)} />)}
+          {visibleStatuses.map(status => <BoardColumn key={status} status={status} state={columns[status]} cards={groupedCards.get(status) ?? []} now={now} filtersActive={filtersActive} activeTask={activeTask} overStatus={overStatus} projectArchived={projectArchived} busyTaskId={busyTaskId} menuTaskId={menu?.task.id ?? ''} onOpenTask={openTask} onOpenMenu={openMenu} onTaskPointerDown={() => setMenu(null)} onLoadMore={status => void loadMore(status)} onRetry={status => void retryColumn(status)} />)}
         </div>
       </div>
       <DragOverlay dropAnimation={null}>{activeTask ? <BoardCardOverlay task={activeTask} now={now} /> : null}</DragOverlay>
     </DndContext>
-    <p id="board-keyboard-hint" className="board-hint">拖动卡片到其他列可更新状态；也可以使用卡片上的操作菜单。每次流转都会保留到任务历史，并沿用现有权限与提醒规则。</p>
+    <p id="board-keyboard-hint" className="visually-hidden">拖动卡片到其他列可更新状态；也可以使用卡片上的操作菜单。每次流转都会保留到任务历史，并沿用现有权限与提醒规则。</p>
     {projectArchived && <p className="board-archived-hint">归档项目仅供查看，卡片不能移动。</p>}
     {dialog && <BoardActionDialog key={`${dialog.mode}-${dialog.task.id}`} mode={dialog.mode} api={api} task={dialog.task} onClose={() => setDialog(null)} onSaved={handleSaved} onStale={handleStale} onSessionExpired={onSessionExpired} />}
     {submitPrompt && <div className="dialog-backdrop"><div className="confirm-dialog task-checklist-submit-dialog" role="dialog" aria-modal="true" aria-labelledby="board-submit-checklist-warning-title" onKeyDown={event => { if (event.key === 'Escape' && !busyTaskId) { event.stopPropagation(); setSubmitPrompt(null); } }}>

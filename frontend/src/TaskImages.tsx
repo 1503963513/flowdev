@@ -383,7 +383,7 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
       <button type="button" className="secondary compact" disabled={disabled || atLimit} onClick={() => inputRef.current?.click()}>{atLimit ? '已达数量上限' : '选择图片'}</button>
       <input ref={inputRef} type="file" accept={accept} multiple hidden onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; addFiles(files); }} />
     </div>
-    <p className="hint image-policy-hint">支持 PNG、JPEG、GIF、WebP；单张最大 {formatImageSize(policy.max_bytes)}，单次最多 {policy.max_per_upload} 张，{limitDescription}最多 {effectiveLimit} 张。图片上传成功后才能提交{scope === 'comment' ? '评论' : '任务'}。</p>
+    {scope === 'comment' ? <span className="image-policy-compact" tabIndex={0} title={`支持 PNG、JPEG、GIF、WebP；单张最大 ${formatImageSize(policy.max_bytes)}，单次最多 ${policy.max_per_upload} 张，${limitDescription}最多 ${effectiveLimit} 张。图片上传成功后才能提交评论。`}>图片格式与大小说明</span> : <p className="hint image-policy-hint">支持 PNG、JPEG、GIF、WebP；单张最大 {formatImageSize(policy.max_bytes)}，单次最多 {policy.max_per_upload} 张，{limitDescription}最多 {effectiveLimit} 张。图片上传成功后才能提交任务。</p>}
     {pickerError && <p className="error image-picker-error" role="alert">{pickerError}</p>}
     {items.length > 0 && <div className="image-draft-grid" aria-label="已选图片">
       {items.map(item => <figure className={`image-draft-card image-status-${item.status}`} key={item.key}>

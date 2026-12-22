@@ -79,6 +79,7 @@ describe('项目任务分类与标签筛选', () => {
     });
     render(<ProjectTasks api={makeApi({ listProjectTasks, listTaskCategories, listTaskLabels })} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
     expect(await screen.findByText('修复支付回调')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '筛选' }));
     const category = screen.getByLabelText('按分类筛选') as HTMLSelectElement;
     await waitFor(() => expect(category.options.length).toBe(4));
     expect(category.disabled).toBe(false);
@@ -151,6 +152,7 @@ describe('项目任务分类与标签筛选', () => {
     await user.click(await screen.findByRole('button', { name: '看板' }));
     expect(await screen.findByText('待处理分页任务')).toBeTruthy();
     await waitFor(() => expect(listProjectTasks.mock.calls.filter(call => call[1]?.pageSize === 20)).toHaveLength(4));
+    await user.click(screen.getByRole('button', { name: '筛选' }));
     const category = screen.getByLabelText('按分类筛选') as HTMLSelectElement;
     await waitFor(() => expect(category.options.length).toBe(3));
 

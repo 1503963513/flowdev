@@ -1,5 +1,7 @@
 ﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { MyTaskListParams, MyTaskScope, ProjectsApi, Task, TaskPriority, TaskSort, TaskStatus, TasksApi } from './api';
+import { ClipboardCheck, ListTodo, PenLine, RefreshCw, Search, X } from 'lucide-react';
+import './my-tasks.css';
 import TaskDetailView from './TaskDetail';
 import TaskTable from './TaskTable';
 import { failureStatus, taskErrorText, taskPriorityOptions, taskSortOptions } from './taskPresentation';
@@ -15,6 +17,7 @@ type Props = {
 };
 
 const pageSize = 12;
+const tabIcons = { todo: ListTodo, created: PenLine, review: ClipboardCheck };
 const tabs: Array<{ value: MyTaskScope; label: string; hint: string }> = [
   { value: 'todo', label: '我的待办', hint: '分派给我且尚未完成的任务' },
   { value: 'created', label: '我创建的', hint: '由我创建的全部任务' },
@@ -132,25 +135,36 @@ export default function MyTasks({ api, projectsApi, currentUserId, onSessionExpi
     setPage(1);
   }
 
-  return <div className="my-tasks-view">
-    <div className="page-heading">
-      <div><p className="eyebrow">个人任务</p><h3>{activeTab.label}</h3><p className="hint">{activeTab.hint}，所有列表只显示你有权访问的项目任务。</p></div>
-      <button type="button" className="secondary compact" onClick={reload}>刷新列表</button>
-    </div>
+  return <div className="my-tasks-view personal-tasks">
+    <header className="personal-heading">
+      <h3>{activeTab.label}</h3>
+      {!loading && !error && <span className="personal-total">{total} 项任务</span>}
+      <button type="button" className="secondary compact" onClick={reload} disabled={loading}><RefreshCw size={14} aria-hidden="true" />刷新列表</button>
+    </header>
     <section className="panel my-tasks-panel">
-      <div className="task-tabs" role="tablist" aria-label="个人任务入口">
-        {tabs.map(tab => <button key={tab.value} type="button" role="tab" aria-selected={scope === tab.value} className={`task-tab${scope === tab.value ? ' active' : ''}`} onClick={() => { setScope(tab.value); setStatus(''); setPage(1); setNotice(''); setError(''); }}>{tab.label}</button>)}
+      <div className="personal-toolbar">
+        <div className="segmented-tabs" role="tablist" aria-label="个人任务入口">
+          {tabs.map(tab => {
+            const Icon = tabIcons[tab.value];
+            return <button key={tab.value} type="button" role="tab" aria-selected={scope === tab.value} title={tab.hint}
+              className={scope === tab.value ? 'active' : ''} onClick={() => { setScope(tab.value); setStatus(''); setPage(1); setNotice(''); setError(''); }}>
+              <Icon size={14} aria-hidden="true" />{tab.label}
+            </button>;
+          })}
+        </div>
+        <label className="personal-search"><Search size={15} aria-hidden="true" /><span className="visually-hidden">搜索任务标题或编号</span>
+          <input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} />
+        </label>
       </div>
-      {scope === 'review' && <p className="hint task-scope-hint">这里集中显示待验收任务：你创建的任务，以及你作为项目管理员或系统管理员可以验收的任务。</p>}
+      {scope === 'review' && <p className="hint task-scope-hint">包括你创建的任务，以及你作为管理员可验收的任务。</p>}
       {notice && <p className="notice task-notice" role="status">{notice}</p>}
       {error && <div className="inline-error task-inline-error"><p className="error" role="alert">{error}</p><button type="button" className="secondary compact" onClick={reload}>重新加载</button></div>}
       <div className="task-filters my-task-filters" role="search" aria-label="筛选个人任务">
-        <label className="search-label task-search"><span className="visually-hidden">搜索任务标题或编号</span><input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} /></label>
         {scope !== 'review' && <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | TaskStatus); setPage(1); }}>{statusOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>}
         <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
         <TaskTaxonomyFilters categories={categoryOptions} labels={labelOptions} selection={taxonomy} loading={taxonomyOptions.loading} onOpenOptions={() => setTaxonomyLabelsOpened(true)} onChange={next => { setTaxonomy(next); setPage(1); }} />
         <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
+        {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}><X size={13} aria-hidden="true" />清除筛选</button>}
       </div>
       {taxonomyOptions.error && <p className="hint task-filter-hint task-taxonomy-message" role="status">分类与标签筛选选项未完整加载：{taxonomyOptions.error}<button type="button" className="link-button" onClick={taxonomyOptions.retry}>重试</button></p>}
       <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>

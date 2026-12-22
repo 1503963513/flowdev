@@ -539,6 +539,14 @@ func (s *Postgres) CreateProject(ctx context.Context, actorID string, input Crea
 	if err != nil {
 		return Project{}, err
 	}
+	for _, categoryName := range defaultProjectCategoryNames {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO project_categories(project_id,name) VALUES($1::bigint,$2)`, project.ID, categoryName); err != nil {
+			return Project{}, err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE projects SET categories_initialized=TRUE WHERE id=$1::bigint`, project.ID); err != nil {
+		return Project{}, err
+	}
 	project.Name = name
 	project.Description = description
 	project.IsProjectAdmin = false

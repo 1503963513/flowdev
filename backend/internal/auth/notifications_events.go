@@ -304,6 +304,11 @@ func taskActionNotificationDraftsTx(ctx context.Context, tx *sql.Tx, actor proje
 				return nil, err
 			}
 		}
+	case "task.unassigned":
+		if task.Creator.ID != actor.ID {
+			body := fmt.Sprintf("%s 清除了任务 %s《%s》的负责人。", actor.DisplayName, task.Number, task.Title)
+			drafts = append(drafts, taskDraft(task, task.Creator.ID, actor.ID, "task.unassigned", "任务负责人已清除", body))
+		}
 	case "task.transferred":
 		if task.Assignee == nil {
 			return drafts, nil

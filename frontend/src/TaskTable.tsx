@@ -12,6 +12,7 @@ type Props = {
   onClaim?: (task: Task) => void;
   claimingId?: string;
   emptyMessage: string;
+  selection?: { ids: string[]; onToggle: (id: string) => void; onToggleAll: () => void; disabled?: boolean };
 };
 
 export function reorderTaskIds(ids: string[], activeId: string, overId: string): string[] {
@@ -26,7 +27,7 @@ export function reorderTaskIds(ids: string[], activeId: string, overId: string):
 
 type RowProps = Omit<Props, 'tasks' | 'emptyMessage'> & { task: Task; now: number };
 
-function TaskRow({ task, showProject = false, onOpen, onClaim, claimingId = '', now }: RowProps) {
+function TaskRow({ task, showProject = false, onOpen, onClaim, claimingId = '', now, selection }: RowProps) {
   const { attributes, listeners, setNodeRef: setDragHandleRef, isDragging } = useDraggable({ id: task.id });
   const { setNodeRef: setRowRef, isOver } = useDroppable({ id: `task-drop-${task.id}` });
   const deadlineState = taskDeadlineState(task, now);
@@ -35,6 +36,7 @@ function TaskRow({ task, showProject = false, onOpen, onClaim, claimingId = '', 
   const dueRelative = dueSoon ? deadlineRelative(task.due_at, now)?.text ?? '' : '';
   const statusText = taskStatusLabel(task);
   return <tr ref={setRowRef} className={`${isOver ? 'is-drag-over' : ''}${isDragging ? ' is-dragging' : ''}`} data-task-id={task.id}>
+    {selection && <td><input type="checkbox" aria-label={`选择任务 ${task.number}`} checked={selection.ids.includes(task.id)} disabled={selection.disabled} onChange={() => selection.onToggle(task.id)} /></td>}
     <td>
       <div className="task-cell">
         <button
@@ -47,7 +49,9 @@ function TaskRow({ task, showProject = false, onOpen, onClaim, claimingId = '', 
           {...listeners}
         ><GripVertical size={14} aria-hidden="true" /></button>
         <div className="task-cell-main">
-          <div className="task-number-line"><span className="task-number">{task.number}</span>{showProject && <span className="task-project-chip">{task.project_name}</span>}{task.project_archived && <span className="badge badge-warning">项目已归档</span>}</div>
+          <div className="task-number-line"><span className="task-number">{task.number}</span>{task.parent && <span className="task-parent-chip" title={`父任务：${task.parent.number} ${task.parent.title}`}>父任务 {task.parent.number}</span>}{showProject && <span className="task-project-chip">{task.project_name}</span>}{task.project_archived && <span className="badge badge-warning">项目已归档</span>}</div>
+          {task.category && <div className="task-category-row"><span className="task-category-chip">{task.category.name}</span></div>}
+          {task.labels && task.labels.length > 0 && <div className="task-label-row" aria-label="任务标签">{task.labels.map(label => <span className="task-label-chip" key={label.id}>{label.name}</span>)}</div>}
           <button type="button" className="link-button task-title-button" aria-label={`查看任务 ${task.number}：${task.title}`} onClick={() => onOpen(task)}>{task.title}</button>
           <small className="task-meta-line">创建人 {task.creator.display_name} · 更新于 {formatDateTime(task.updated_at)}</small>
         </div>
@@ -64,7 +68,7 @@ function TaskRow({ task, showProject = false, onOpen, onClaim, claimingId = '', 
   </tr>;
 }
 
-export default function TaskTable({ tasks, showProject = false, onOpen, onClaim, claimingId = '', emptyMessage }: Props) {
+export default function TaskTable({ tasks, showProject = false, onOpen, onClaim, claimingId = '', emptyMessage, selection }: Props) {
   const now = useCurrentTime();
   const [orderedIds, setOrderedIds] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -106,10 +110,11 @@ export default function TaskTable({ tasks, showProject = false, onOpen, onClaim,
   return <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveId(null)}>
     <div className="table-scroll"><table className="accounts-table task-table">
       <thead><tr>
+        {selection && <th><input type="checkbox" aria-label="全选本页任务" checked={tasks.length > 0 && tasks.every(task => selection.ids.includes(task.id))} disabled={selection.disabled} onChange={selection.onToggleAll} /></th>}
         <th>任务</th><th>状态</th><th>优先级</th><th>负责人</th><th>截止时间</th><th>操作</th>
       </tr></thead>
       <tbody>
-        {orderedTasks.map(task => <TaskRow key={task.id} task={task} showProject={showProject} onOpen={onOpen} onClaim={onClaim} claimingId={claimingId} now={now} />)}
+        {orderedTasks.map(task => <TaskRow key={task.id} task={task} showProject={showProject} onOpen={onOpen} onClaim={onClaim} claimingId={claimingId} now={now} selection={selection} />)}
       </tbody>
     </table></div>
     <DragOverlay dropAnimation={null} style={{ width: 'auto', height: 'auto' }}>

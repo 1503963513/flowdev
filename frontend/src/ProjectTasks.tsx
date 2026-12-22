@@ -1,9 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreateTaskInput, Task, TaskListParams, TaskPriority, TaskSort, TaskStatus, TasksApi, TaskUser } from './api';
 import { Columns3, List, Plus } from 'lucide-react';
 import TaskDetailView from './TaskDetail';
 import ProjectTaskBoard, { type BoardScrollSnapshot } from './ProjectTaskBoard';
 import TaskTable from './TaskTable';
+import TaskBulkEdit from './TaskBulkEdit';
+import TaskCategoryField from './TaskCategoryField';
+import TaskLabelField from './TaskLabelField';
+import TaskTaxonomyFilters from './TaskTaxonomyFilters';
+import { hasTaskTaxonomyFilter, taskTaxonomyQuery, type TaskTaxonomySelection } from './taskTaxonomy';
+import { useProjectTaskTaxonomyOptions } from './useTaskTaxonomyOptions';
 import { clipboardImageFiles, TaskImageEditor, type TaskImageDraftState, type TaskImageEditorHandle } from './TaskImages';
 import { deadlineReminderHint, failureStatus, fromDateTimeLocal, taskErrorText, taskPriorityOptions, taskSortOptions, taskStatusOptions } from './taskPresentation';
 
@@ -15,6 +21,7 @@ type Props = {
   onSessionExpired: () => void;
   onChanged?: () => void;
   onViewChange?: (view: 'list' | 'board') => void;
+  externalRefreshKey?: number;
 };
 
 const pageSize = 10;
@@ -34,6 +41,8 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
   const [priority, setPriority] = useState<TaskPriority>('normal');
   const [assigneeId, setAssigneeId] = useState('');
   const [dueAt, setDueAt] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [labelIds, setLabelIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [imageState, setImageState] = useState<TaskImageDraftState>({ images: [], uploadingCount: 0, failedCount: 0, ready: true });
@@ -56,6 +65,8 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
     if ([...cleanDescription].length > 10000) { setError('任务描述不能超过 10000 个字符。'); return; }
     const input: CreateTaskInput = { title: cleanTitle, description: cleanDescription, priority };
     if (assigneeId) input.assignee_id = assigneeId;
+    if (categoryId) input.category_id = categoryId;
+    if (labelIds.length > 0) input.label_ids = labelIds;
     if (dueAt.trim()) {
       const parsedDue = fromDateTimeLocal(dueAt);
       if (parsedDue === undefined || parsedDue === null) { setError('请输入有效的截止时间。'); return; }
@@ -85,6 +96,8 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
       <label>任务标题<input required autoFocus maxLength={200} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} placeholder="用一句话说明要解决的问题" /></label>
       <label>任务描述（可选）<textarea rows={6} maxLength={10000} value={description} disabled={busy} onChange={event => setDescription(event.target.value)} placeholder="补充问题背景、复现步骤、期望结果或相关链接。可直接粘贴微信截图或拖拽图片。" /></label>
       <TaskImageEditor ref={imageEditorRef} api={api} projectId={projectId} disabled={busy} onSessionExpired={onSessionExpired} onStateChange={setImageState} />
+      <TaskCategoryField api={api} projectId={projectId} value={categoryId} disabled={busy} onChange={setCategoryId} onSessionExpired={onSessionExpired} />
+      <TaskLabelField api={api} projectId={projectId} value={labelIds} disabled={busy} onChange={setLabelIds} onSessionExpired={onSessionExpired} />
       <div className="task-form-grid">
         <label>优先级<select value={priority} disabled={busy} onChange={event => setPriority(event.target.value as TaskPriority)}><option value="low">低</option><option value="normal">普通</option><option value="high">高</option><option value="urgent">紧急</option></select></label>
         <label>截止时间（可选）<input type="datetime-local" value={dueAt} disabled={busy} onChange={event => setDueAt(event.target.value)} /></label>
@@ -93,13 +106,13 @@ function CreateTaskDialog({ api, projectId, members, membersLoading, membersErro
       <p className="hint deadline-reminder-hint">{reminderHint}</p>
       {membersError && <p className="hint task-form-warning">成员列表加载失败：{membersError}。你仍可先创建未分派任务，稍后再分派。</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {!imageState.ready && <p className="hint task-form-warning" role="status">{imageState.uploadingCount > 0 ? `还有 ${imageState.uploadingCount} 张图片正在上传，全部成功后才能创建任务。` : `有 ${imageState.failedCount} 张图片上传失败，请重试或移除后再创建任务。`}</p>}
+      {!imageState.ready && <p className="hint task-form-warning" role="status">{imageState.uploadingCount > 0 ? `还有 ${imageState.uploadingCount} 张图片正在上传，全部成功后才能创建任务。` : imageState.failedCount === 0 ? '请先标注图片或选择上传原图。' : `有 ${imageState.failedCount} 张图片上传失败，请重试或移除后再创建任务。`}</p>}
       <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>取消</button><button type="submit" disabled={busy || !imageState.ready}>{imageState.uploadingCount > 0 ? '图片上传中…' : imageState.failedCount > 0 ? '请处理失败图片' : busy ? '正在创建…' : '创建任务'}</button></div>
     </form>
   </div></div>;
 }
 
-export default function ProjectTasks({ api, projectId, projectArchived, currentUserId, onSessionExpired, onChanged, onViewChange }: Props) {
+export default function ProjectTasks({ api, projectId, projectArchived, currentUserId, onSessionExpired, onChanged, onViewChange, externalRefreshKey = 0 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [total, setTotal] = useState(0);
@@ -110,6 +123,8 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   const [priority, setPriority] = useState<'' | TaskPriority>('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [sort, setSort] = useState<TaskSort>('default');
+  const [taxonomy, setTaxonomy] = useState<TaskTaxonomySelection>({ category: '', labelIds: [], unlabeled: false });
+  const [taxonomyLabelsOpened, setTaxonomyLabelsOpened] = useState(false);
   const [members, setMembers] = useState<TaskUser[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [membersError, setMembersError] = useState('');
@@ -117,11 +132,16 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const taxonomyOptions = useProjectTaskTaxonomyOptions(api, projectId, refreshKey + externalRefreshKey, onSessionExpired, taxonomyLabelsOpened);
   const [showCreate, setShowCreate] = useState(false);
+  const [bulkSelection, setBulkSelection] = useState<string[]>([]);
+  const [bulkTasks, setBulkTasks] = useState<Task[] | null>(null);
   const [claimingId, setClaimingId] = useState('');
   const [view, setView] = useState<'list' | 'board'>('list');
   const boardScrollSnapshot = useRef<BoardScrollSnapshot | null>(null);
   const previousArchived = useRef(projectArchived);
+
+  useEffect(() => { setBulkSelection([]); setBulkTasks(null); }, [projectId, projectArchived, page, query, status, priority, assigneeFilter, sort, taxonomy, view]);
 
   const reload = useCallback(() => {
     setNotice('');
@@ -166,12 +186,13 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
     if (selectedId || view !== 'list') return;
     let active = true;
     setLoading(true);
-    const params: TaskListParams = { query, status, priority, sort, page, pageSize };
+    const params: TaskListParams = { query, status, priority, sort, page, pageSize, ...taskTaxonomyQuery(taxonomy) };
     if (assigneeFilter === '__unassigned__') params.unassigned = true;
     else if (assigneeFilter) params.assignee_id = assigneeFilter;
     api.listProjectTasks(projectId, params).then(result => {
       if (!active) return;
       setTasks(result.items);
+      setBulkSelection([]);
       setTotal(result.total);
       setError('');
     }).catch(failure => {
@@ -181,7 +202,7 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
       setError(taskErrorText(failure, '无法加载项目任务。'));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [api, projectId, selectedId, view, query, status, priority, assigneeFilter, sort, page, refreshKey, onSessionExpired]);
+  }, [api, projectId, selectedId, view, query, status, priority, assigneeFilter, sort, taxonomy, page, refreshKey, externalRefreshKey, onSessionExpired]);
 
   function changeView(next: 'list' | 'board') {
     if (next === view) return;
@@ -211,13 +232,14 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
   }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const filtersActive = Boolean(query || queryInput.trim() || status || priority || assigneeFilter || sort !== 'default');
+  const filtersActive = Boolean(query || queryInput.trim() || status || priority || assigneeFilter || sort !== 'default' || hasTaskTaxonomyFilter(taxonomy));
   const clearFilters = () => {
     setQueryInput('');
     setQuery('');
     setStatus('');
     setPriority('');
     setAssigneeFilter('');
+    setTaxonomy({ category: '', labelIds: [], unlabeled: false });
     setSort('default');
     setPage(1);
   };
@@ -250,12 +272,15 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
       <label className="filter-label task-assignee-filter"><span className="visually-hidden">按负责人筛选</span><select aria-label="按负责人筛选" value={assigneeFilter} disabled={membersLoading} onChange={event => { setAssigneeFilter(event.target.value); setPage(1); }}><option value="">全部负责人</option><option value="__unassigned__">未分派</option>{members.map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}</select></label>
       <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
       <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{view === 'board' && option.value === 'default' ? '默认（截止）' : option.label}</option>)}</select></label>
+      <TaskTaxonomyFilters categories={taxonomyOptions.categories} labels={taxonomyOptions.labels} selection={taxonomy} loading={taxonomyOptions.loading} onOpenOptions={() => setTaxonomyLabelsOpened(true)} onChange={next => { setTaxonomy(next); setPage(1); }} />
       {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
     </div>
+    {taxonomyOptions.error && <p className="hint task-filter-hint task-taxonomy-message" role="status">分类与标签筛选选项未完整加载：{taxonomyOptions.error}<button type="button" className="link-button" onClick={taxonomyOptions.retry}>重试</button></p>}
     {membersError && <p className="hint task-filter-hint">成员筛选暂不可用：{membersError}</p>}
     {view === 'list' ? <>
+      {!projectArchived && api.bulkUpdateTasks && <div className="row-actions"><span>已选择 {bulkSelection.length} 项</span><button type="button" className="secondary compact" disabled={loading || bulkSelection.length === 0 || bulkSelection.length > 100} onClick={() => { setTaxonomyLabelsOpened(true); setBulkTasks(tasks.filter(task => bulkSelection.includes(task.id))); }}>批量修改</button></div>}
       <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
-        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} onOpen={task => setSelectedId(task.id)} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} />}
+        {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} onOpen={task => { setBulkSelection([]); setSelectedId(task.id); }} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} selection={!projectArchived && api.bulkUpdateTasks ? { ids: bulkSelection, disabled: loading, onToggle: id => setBulkSelection(current => current.includes(id) ? current.filter(item => item !== id) : current.length < 100 ? [...current, id] : current), onToggleAll: () => setBulkSelection(tasks.every(task => bulkSelection.includes(task.id)) ? [] : tasks.slice(0, 100).map(task => task.id)) } : undefined} />}
       </div>
       {total > 0 && <div className="pagination"><span>第 {page} / {totalPages} 页，共 {total} 项任务</span><div><button type="button" className="secondary compact" disabled={page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}>上一页</button><button type="button" className="secondary compact" disabled={page >= totalPages || loading} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一页</button></div></div>}
     </> : <ProjectTaskBoard
@@ -267,8 +292,9 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
       statusFilter={status}
       priority={priority}
       assigneeFilter={assigneeFilter}
+      taxonomy={taxonomy}
       sort={sort}
-      refreshKey={refreshKey}
+      refreshKey={refreshKey + externalRefreshKey}
       scrollSnapshot={boardScrollSnapshot}
       onOpenTask={setSelectedId}
       onRefresh={() => setRefreshKey(value => value + 1)}
@@ -277,5 +303,6 @@ export default function ProjectTasks({ api, projectId, projectArchived, currentU
       onSessionExpired={onSessionExpired}
     />}
     {showCreate && <CreateTaskDialog api={api} projectId={projectId} members={members} membersLoading={membersLoading} membersError={membersError} onSessionExpired={onSessionExpired} onClose={() => setShowCreate(false)} onCreated={task => { setShowCreate(false); setNotice(`任务 ${task.number} 已创建。`); setRefreshKey(value => value + 1); onChanged?.(); }} />}
+    {bulkTasks && <TaskBulkEdit api={api} projectId={projectId} tasks={bulkTasks} members={members} categories={taxonomyOptions.categories} labels={taxonomyOptions.labels} optionsLoading={taxonomyOptions.loading} optionsError={taxonomyOptions.error} onSessionExpired={onSessionExpired} onClose={() => { setBulkTasks(null); setBulkSelection([]); }} onChanged={() => { setRefreshKey(value => value + 1); onChanged?.(); }} />}
   </section>;
 }

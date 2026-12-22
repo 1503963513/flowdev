@@ -118,7 +118,8 @@ describe('账号管理界面', () => {
     render(<App />);
     await screen.findByText('你好，张三');
     expect(screen.queryByRole('button', { name: '账号管理' })).toBeNull();
-    await interaction.click(screen.getByRole('button', { name: '账号设置' }));
+    await interaction.click(screen.getByRole('button', { name: '账号菜单：张三' }));
+    await interaction.click(within(screen.getByRole('menu', { name: '账号菜单' })).getByRole('menuitem', { name: '账号设置' }));
     await screen.findByRole('heading', { name: '个人账号' });
     expect(screen.getByText('成员', { selector: 'dd' })).toBeTruthy();
 
@@ -364,5 +365,30 @@ describe('停用账号逐项交接', () => {
     }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', expect.stringContaining('已停用账号 张三'));
     expect(getDisableImpact).toHaveBeenCalledTimes(2);
+  });
+
+  it('系统管理员可从系统导航独立进入清单模板管理，无需先创建或进入项目', async () => {
+    bridge.stored = { server: 'https://example.com', token: 'admin-token' };
+    const calls: FetchCall[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/auth/me')) return json(200, { must_change_password: false, user: admin });
+      if (url.endsWith('/checklist-templates') && (init.method ?? 'GET') === 'GET') {
+        return json(200, { items: [{ id: '9', scope: 'system', project_id: null, title: '开发团队', version: 1, items: [{ id: '91', title: '明确需求', position: 0 }] }] });
+      }
+      throw new Error(`unexpected request ${url}`);
+    }));
+    const interaction = userEvent.setup();
+    render(<App />);
+    await screen.findByText('你好，管理员');
+    await interaction.click(screen.getByRole('button', { name: '清单模板' }));
+    expect(await screen.findByRole('heading', { name: '检查清单模板' })).toBeTruthy();
+    expect(await screen.findByText('开发团队')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '新建系统模板' })).toBeTruthy();
+    const templateCall = calls.find(call => call.url.endsWith('/checklist-templates'));
+    expect(templateCall?.url).toBe('https://example.com/api/v1/checklist-templates');
+    expect((templateCall?.init.headers as Record<string, string>).Authorization).toBe('Bearer admin-token');
+    expect(calls.some(call => new URL(call.url).pathname.startsWith('/api/v1/projects'))).toBe(false);
   });
 });

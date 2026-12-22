@@ -25,9 +25,11 @@ export function boardDropIntent(task: Task, target: TaskStatus, projectArchived:
 
   if (target === 'pending') {
     if (task.status === 'completed' || task.status === 'cancelled') {
-      return task.can_reopen
-        ? { kind: 'dialog', mode: 'reopen' }
-        : { kind: 'invalid', reason: '只有创建人或项目管理员可以重新打开任务。' };
+      if (task.can_reopen) return { kind: 'dialog', mode: 'reopen' };
+      if (task.parent && (task.parent.status === 'pending_acceptance' || task.parent.status === 'completed')) {
+        return { kind: 'invalid', reason: `父任务 ${task.parent.number} 正在等待验收或已完成，请先退回或重新打开父任务。` };
+      }
+      return { kind: 'invalid', reason: '只有创建人或项目管理员可以重新打开任务。' };
     }
     return { kind: 'invalid', reason: '只有已完成或已取消的任务可以重新打开。' };
   }
@@ -48,9 +50,11 @@ export function boardDropIntent(task: Task, target: TaskStatus, projectArchived:
 
   if (target === 'pending_acceptance') {
     if (task.status === 'in_progress') {
-      return task.can_submit
-        ? { kind: 'direct', action: 'submit' }
-        : { kind: 'invalid', reason: '只有当前负责人可以提交验收。' };
+      if (task.can_submit) return { kind: 'direct', action: 'submit' };
+      if ((task.subtask_progress?.remaining ?? 0) > 0) {
+        return { kind: 'invalid', reason: `仍有 ${task.subtask_progress?.remaining} 项子任务未结束，请先完成或取消子任务。` };
+      }
+      return { kind: 'invalid', reason: '只有当前负责人可以提交验收。' };
     }
     return { kind: 'invalid', reason: '任务需先开始处理，才能提交验收。' };
   }
@@ -66,9 +70,11 @@ export function boardDropIntent(task: Task, target: TaskStatus, projectArchived:
   }
 
   if (target === 'cancelled') {
-    return task.can_cancel
-      ? { kind: 'dialog', mode: 'cancel' }
-      : { kind: 'invalid', reason: '当前账号不能取消该任务。' };
+    if (task.can_cancel) return { kind: 'dialog', mode: 'cancel' };
+    if ((task.subtask_progress?.remaining ?? 0) > 0) {
+      return { kind: 'invalid', reason: `仍有 ${task.subtask_progress?.remaining} 项子任务未结束，请先完成或取消子任务。` };
+    }
+    return { kind: 'invalid', reason: '当前账号不能取消该任务。' };
   }
 
   return { kind: 'invalid', reason: '当前任务状态不支持此操作。' };

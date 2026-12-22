@@ -1,4 +1,4 @@
-import { ApiError, Task, TaskPriority, TaskStatus } from './api';
+﻿import { ApiError, Task, TaskPriority, TaskStatus } from './api';
 
 export const taskStatusLabels: Record<TaskStatus, string> = {
   pending: '待处理',
@@ -177,6 +177,26 @@ export function taskErrorText(failure: unknown, fallback: string): string {
         return '项目已归档，当前只能查看，不能新增或修改内容。';
       case 'task_conflict':
         return '任务已被其他人修改，请刷新后重试。';
+      case 'subtask_conflict':
+        return '子任务已被其他人修改，请刷新后重试。';
+      case 'parent_has_unfinished_subtasks':
+        return '父任务仍有未完成或待验收的子任务，请先完成或取消这些子任务。';
+      case 'parent_not_accepting_subtasks':
+        return '仅待处理或进行中的顶层任务可以新建子任务，请先退回或重开父任务。';
+      case 'subtask_depth_exceeded':
+        return '子任务下不能继续创建子任务。';
+      case 'parent_locked_for_subtask_reopen':
+        return '父任务待验收或已完成，请先退回或重新打开父任务后再重开此子任务。';
+      case 'task_relation_self':
+        return '不能将任务关联到自身。';
+      case 'task_relation_cross_project':
+        return '只能在同一个项目内建立任务关系。';
+      case 'task_relation_duplicate':
+        return '该任务关系已存在，请刷新后查看。';
+      case 'task_relation_parent_child':
+        return '父子任务之间不能建立阻塞关系，可以改为普通关联。';
+      case 'task_relation_cycle':
+        return '不能建立循环阻塞依赖，请检查双方任务之间的阻塞方向。';
       case 'task_already_assigned':
         return '该任务已有负责人，请刷新后查看最新状态。';
       case 'task_not_assignable':

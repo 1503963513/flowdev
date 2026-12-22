@@ -9,6 +9,7 @@ import {
 import MyTasks from './MyTasks';
 import ProjectTasks from './ProjectTasks';
 import TaskDetailView from './TaskDetail';
+import { describeTaskHistory } from './TaskHistory';
 
 const admin: TaskUser = { id: '1', username: 'admin', display_name: '管理员', active: true };
 const bob: TaskUser = { id: '8', username: 'bob', display_name: '李四', active: true };
@@ -52,6 +53,7 @@ function makeApi(overrides: Partial<TasksApi> = {}): TasksApi {
     rejectTask: vi.fn(async (): Promise<Task> => ({ ...assignedTask, status: 'in_progress', version: 7, can_accept: false, can_reject: false, can_submit: true })),
     cancelTask: vi.fn(async (): Promise<Task> => ({ ...assignedTask, status: 'cancelled', version: 7, can_cancel: false, can_reopen: true })),
     reopenTask: vi.fn(async (): Promise<Task> => ({ ...assignedTask, status: 'pending', version: 7, can_reopen: false, can_cancel: true })),
+    listTaskLabels: vi.fn(async () => []),
     listTaskHistory: vi.fn(async (): Promise<TaskHistoryPage> => emptyHistory),
     listTaskComments: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 20 })),
     createTaskComment: vi.fn(async () => { throw new Error('unexpected comment create'); }),
@@ -68,6 +70,25 @@ function makeApi(overrides: Partial<TasksApi> = {}): TasksApi {
 
 describe('任务与个人待办', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+  it('项目任务可全选本页并只对所选项发起批量操作，关闭结果后清除选择', async () => {
+    const second = { ...baseTask, id: '32', number: 'FD-000032', title: '另一个任务' };
+    const bulkUpdateTasks = vi.fn(async () => ({ results: [{ task_id: '31', success: true }, { task_id: '32', success: true }] }));
+    const api = makeApi({ listProjectTasks: vi.fn(async () => page([baseTask, second])), bulkUpdateTasks });
+    const user = userEvent.setup();
+    render(<ProjectTasks api={api} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
+    await screen.findByRole('checkbox', { name: '全选本页任务' });
+    await user.click(screen.getByRole('checkbox', { name: '全选本页任务' }));
+    expect(screen.getByText('已选择 2 项')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '批量修改' }));
+    await user.selectOptions(screen.getByLabelText('目标值'), 'high');
+    await user.click(screen.getByRole('button', { name: '下一步' }));
+    await user.click(screen.getByRole('button', { name: '确认修改' }));
+    expect(await screen.findByText(/成功 2 项，失败 0 项/)).toBeTruthy();
+    expect(bulkUpdateTasks).toHaveBeenCalledWith('7', { task_ids: ['31', '32'], operation: 'priority', value: 'high' });
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.getByText('已选择 0 项')).toBeTruthy();
+  });
 
   it('我的待办支持个人入口切换、后端分页和优先级筛选', async () => {
     const createdTask: Task = { ...baseTask, id: '32', number: 'FD-000032', title: '补充对账说明' };
@@ -120,6 +141,34 @@ describe('任务与个人待办', () => {
     expect(await screen.findByText('任务 FD-000031 已创建。')).toBeTruthy();
   });
 
+  it('创建任务可选择当前项目分类，也允许保持未分类', async () => {
+    const listTaskCategories = vi.fn(async () => [{ id: 'c1', name: '缺陷问题' }, { id: 'c2', name: '功能需求' }]);
+    const createTask = vi.fn(async (_projectId: string, input: CreateTaskInput): Promise<Task> => ({ ...baseTask, category: input.category_id ? { id: input.category_id, name: '缺陷问题' } : null }));
+    const api = makeApi({ createTask, listTaskCategories });
+    const interaction = userEvent.setup();
+    render(<ProjectTasks api={api} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
+    await screen.findByText(/项目中还没有任务/);
+
+    await interaction.click(screen.getByRole('button', { name: '新建任务' }));
+    let dialog = screen.getByRole('dialog', { name: '创建任务' });
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '排查退款回调失败');
+    const category = within(dialog).getByLabelText('分类（可选）') as HTMLSelectElement;
+    await waitFor(() => expect(category.options.length).toBe(3));
+    expect(category.options[0].text).toBe('未分类');
+    await interaction.selectOptions(category, 'c1');
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith('7', {
+      title: '排查退款回调失败', description: '', priority: 'normal', category_id: 'c1',
+    }));
+
+    await interaction.click(screen.getByRole('button', { name: '新建任务' }));
+    dialog = screen.getByRole('dialog', { name: '创建任务' });
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '暂不归类的事项');
+    await waitFor(() => expect((within(dialog).getByLabelText('分类（可选）') as HTMLSelectElement).options.length).toBe(3));
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenLastCalledWith('7', { title: '暂不归类的事项', description: '', priority: 'normal' }));
+  });
+
   it('任务详情按版本保存编辑内容，并在并发冲突时要求刷新重试', async () => {
     const updateTask = vi.fn(async (_taskId: string, input: UpdateTaskInput): Promise<Task> => ({
       ...baseTask, ...input, version: baseTask.version + 1,
@@ -154,6 +203,181 @@ describe('任务与个人待办', () => {
     await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
     expect((await screen.findByRole('alert')).textContent).toContain('任务已被其他人修改，请刷新后重试。');
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('任务详情显示分类，编辑时可改选其他分类或显式清除为未分类', async () => {
+    const defect = { id: 'c1', name: '缺陷问题' };
+    const feature = { id: 'c2', name: '功能需求' };
+    let stored: Task = { ...baseTask, category: defect };
+    const listTaskCategories = vi.fn(async () => [defect, feature]);
+    const updateTask = vi.fn(async (_taskId: string, input: UpdateTaskInput): Promise<Task> => {
+      let category = stored.category;
+      if (input.category_id !== undefined) category = input.category_id === null ? null : input.category_id === 'c2' ? feature : defect;
+      stored = { ...stored, ...input, category, version: stored.version + 1 };
+      return stored;
+    });
+    const api = makeApi({ getTask: vi.fn(async () => stored), updateTask, listTaskCategories });
+    const interaction = userEvent.setup();
+    render(<TaskDetailView api={api} taskId="31" currentUserId="1" onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+    await screen.findByRole('heading', { name: '修复登录失效问题' });
+    const properties = screen.getByRole('complementary', { name: '任务信息' });
+    expect(within(properties).getByText('缺陷问题')).toBeTruthy();
+
+    await interaction.click(screen.getByRole('button', { name: '编辑任务' }));
+    let dialog = screen.getByRole('dialog', { name: /修改 FD-000031/ });
+    const category = within(dialog).getByLabelText('分类（可选）') as HTMLSelectElement;
+    await waitFor(() => expect(category.options.length).toBe(3));
+    expect(category.value).toBe('c1');
+    await interaction.selectOptions(category, 'c2');
+    await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
+    await waitFor(() => expect(updateTask).toHaveBeenCalledWith('31', expect.objectContaining({ version: 5, category_id: 'c2' })));
+    expect(await within(properties).findByText('功能需求')).toBeTruthy();
+
+    await interaction.click(screen.getByRole('button', { name: '编辑任务' }));
+    dialog = screen.getByRole('dialog', { name: /修改 FD-000031/ });
+    const nextCategory = within(dialog).getByLabelText('分类（可选）') as HTMLSelectElement;
+    await waitFor(() => expect(nextCategory.options.length).toBe(3));
+    expect(nextCategory.value).toBe('c2');
+    await interaction.selectOptions(nextCategory, '');
+    await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
+    await waitFor(() => expect(updateTask).toHaveBeenLastCalledWith('31', expect.objectContaining({ version: 6, category_id: null })));
+    expect(await within(properties).findByText('未分类')).toBeTruthy();
+  });
+
+  it('创建任务可选择多个项目标签，也可以不选标签', async () => {
+    const urgent = { id: 'l1', name: '紧急跟进' };
+    const regression = { id: 'l2', name: '需回归' };
+    const listTaskLabels = vi.fn(async () => [urgent, regression]);
+    const createTask = vi.fn(async (_projectId: string, input: CreateTaskInput): Promise<Task> => ({
+      ...baseTask, labels: [urgent, regression].filter(label => input.label_ids?.includes(label.id)),
+    }));
+    const api = makeApi({ createTask, listTaskLabels });
+    const interaction = userEvent.setup();
+    render(<ProjectTasks api={api} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
+    await screen.findByText(/项目中还没有任务/);
+
+    await interaction.click(screen.getByRole('button', { name: '新建任务' }));
+    let dialog = screen.getByRole('dialog', { name: '创建任务' });
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '退款回调需要回归');
+    const urgentBox = await within(dialog).findByRole('checkbox', { name: '紧急跟进' });
+    const regressionBox = within(dialog).getByRole('checkbox', { name: '需回归' });
+    await interaction.click(urgentBox);
+    await interaction.click(regressionBox);
+    expect((urgentBox as HTMLInputElement).checked).toBe(true);
+    expect((regressionBox as HTMLInputElement).checked).toBe(true);
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith('7', {
+      title: '退款回调需要回归', description: '', priority: 'normal', label_ids: ['l1', 'l2'],
+    }));
+
+    await interaction.click(screen.getByRole('button', { name: '新建任务' }));
+    dialog = screen.getByRole('dialog', { name: '创建任务' });
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '保持无标签的事项');
+    expect(await within(dialog).findByRole('checkbox', { name: '紧急跟进' })).toBeTruthy();
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenLastCalledWith('7', {
+      title: '保持无标签的事项', description: '', priority: 'normal',
+    }));
+  });
+
+  it('标签加载失败时仍可创建无标签任务，重试后可以选择', async () => {
+    const listTaskLabels = vi.fn()
+      .mockRejectedValueOnce(new Error('标签服务不可用'))
+      .mockResolvedValueOnce([{ id: 'l1', name: '紧急跟进' }]);
+    const createTask = vi.fn(async (): Promise<Task> => ({ ...baseTask, labels: [] }));
+    const interaction = userEvent.setup();
+    render(<ProjectTasks api={makeApi({ listTaskLabels, createTask })} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
+    await screen.findByText(/项目中还没有任务/);
+    await interaction.click(screen.getByRole('button', { name: '新建任务' }));
+    const dialog = screen.getByRole('dialog', { name: '创建任务' });
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '标签加载失败仍可创建');
+    expect(await within(dialog).findByText(/标签加载失败：标签服务不可用/)).toBeTruthy();
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith('7', { title: '标签加载失败仍可创建', description: '', priority: 'normal' }));
+  });
+
+  it('任务详情显示多个标签，编辑时只提交标签变化并可全部清除', async () => {
+    const urgent = { id: 'l1', name: '紧急跟进' };
+    const regression = { id: 'l2', name: '需回归' };
+    const feedback = { id: 'l3', name: '客户反馈' };
+    let stored: Task = { ...baseTask, labels: [urgent, regression] };
+    const listTaskLabels = vi.fn(async () => [urgent, regression, feedback]);
+    const updateTask = vi.fn(async (_taskId: string, input: UpdateTaskInput): Promise<Task> => {
+      let labels = stored.labels ?? [];
+      if (input.label_ids !== undefined) labels = [urgent, regression, feedback].filter(label => input.label_ids?.includes(label.id));
+      stored = { ...stored, ...input, labels, version: stored.version + 1 };
+      return stored;
+    });
+    const api = makeApi({ getTask: vi.fn(async () => stored), updateTask, listTaskLabels });
+    const interaction = userEvent.setup();
+    render(<TaskDetailView api={api} taskId="31" currentUserId="1" onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+    await screen.findByRole('heading', { name: '修复登录失效问题' });
+    const properties = screen.getByRole('complementary', { name: '任务信息' });
+    expect(within(properties).getByText('紧急跟进')).toBeTruthy();
+    expect(within(properties).getByText('需回归')).toBeTruthy();
+
+    await interaction.click(screen.getByRole('button', { name: '编辑任务' }));
+    let dialog = screen.getByRole('dialog', { name: /修改 FD-000031/ });
+    const urgentBox = await within(dialog).findByRole('checkbox', { name: '紧急跟进' }) as HTMLInputElement;
+    expect(urgentBox.checked).toBe(true);
+    expect((within(dialog).getByRole('checkbox', { name: '需回归' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(dialog).getByRole('checkbox', { name: '客户反馈' }) as HTMLInputElement).checked).toBe(false);
+    await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
+    await waitFor(() => expect(updateTask).toHaveBeenCalledTimes(1));
+    expect(updateTask.mock.calls[0][1]).not.toHaveProperty('label_ids');
+
+    await screen.findByText('任务信息已更新。');
+    await interaction.click(screen.getByRole('button', { name: '编辑任务' }));
+    dialog = screen.getByRole('dialog', { name: /修改 FD-000031/ });
+    await interaction.click(await within(dialog).findByRole('checkbox', { name: '客户反馈' }));
+    await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
+    await waitFor(() => expect(updateTask).toHaveBeenLastCalledWith('31', expect.objectContaining({ version: 6, label_ids: ['l1', 'l2', 'l3'] })));
+    expect(await within(properties).findByText('客户反馈')).toBeTruthy();
+
+    await interaction.click(screen.getByRole('button', { name: '编辑任务' }));
+    dialog = screen.getByRole('dialog', { name: /修改 FD-000031/ });
+    for (const name of ['紧急跟进', '需回归', '客户反馈']) {
+      const box = await within(dialog).findByRole('checkbox', { name }) as HTMLInputElement;
+      if (box.checked) await interaction.click(box);
+    }
+    await interaction.click(within(dialog).getByRole('button', { name: '保存任务' }));
+    await waitFor(() => expect(updateTask).toHaveBeenLastCalledWith('31', expect.objectContaining({ version: 7, label_ids: [] })));
+    expect(await within(properties).findByText('无标签')).toBeTruthy();
+  });
+
+  it('任务列表和看板显示任务的多个标签', async () => {
+    const labels = [{ id: 'l1', name: '紧急跟进' }, { id: 'l2', name: '需回归' }];
+    const labelled: Task = { ...baseTask, labels };
+    const listProjectTasks = vi.fn(async (_projectId: string, params: { status?: string } = {}) => {
+      if (!params.status || params.status === 'pending') return page([labelled]);
+      return page([]);
+    });
+    const interaction = userEvent.setup();
+    render(<ProjectTasks api={makeApi({ listProjectTasks })} projectId="7" projectArchived={false} currentUserId="1" onSessionExpired={vi.fn()} />);
+    expect(await screen.findByText('紧急跟进')).toBeTruthy();
+    expect(screen.getByText('需回归')).toBeTruthy();
+    await interaction.click(screen.getByRole('button', { name: '看板' }));
+    const card = (await screen.findByText('修复登录失效问题')).closest('article');
+    expect(card).toBeTruthy();
+    expect(within(card!).getByText('紧急跟进')).toBeTruthy();
+    expect(within(card!).getByText('需回归')).toBeTruthy();
+  });
+
+  it('任务历史将标签添加、移除和标签删除后的变化显示为可读摘要', () => {
+    const both = describeTaskHistory({ action: 'task.updated', details: { changes: { labels: { from: ['紧急跟进', '需回归'], to: ['需回归', '客户反馈'] } } } }).text;
+    expect(both).toContain('添加了标签“客户反馈”');
+    expect(both).toContain('移除了标签“紧急跟进”');
+    expect(describeTaskHistory({ action: 'task.updated', details: { changes: { labels: { from: ['紧急跟进', '需回归'], to: ['需回归'] } }, reason: 'label_deleted' } }).text)
+      .toContain('移除了标签“紧急跟进”');
+    expect(describeTaskHistory({ action: 'task.updated', details: { changes: { labels: { from: ['紧急跟进'], to: [] } } } }).text)
+      .toContain('移除了标签“紧急跟进”');
+  });
+
+  it('任务历史将分类变更和删除分类后的清除显示为可读摘要', () => {
+    expect(describeTaskHistory({ action: 'task.updated', details: { changes: { category: { from: '缺陷问题', to: '功能需求' } } } }).text)
+      .toContain('分类改为“功能需求”');
+    expect(describeTaskHistory({ action: 'task.updated', details: { changes: { category: { from: '功能需求', to: null } } } }).text)
+      .toContain('清除了分类“功能需求”');
   });
 
   it('复制任务链接时附带客户端安装和访问提示', async () => {

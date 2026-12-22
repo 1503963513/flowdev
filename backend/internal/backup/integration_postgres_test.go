@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,10 @@ func TestPostgresBackupRestoreIntegration(t *testing.T) {
 	t.Setenv("FLOWDEV_TEST_SYNC", syncDir)
 	wrapper := filepath.Join(root, "slow-pg-dump")
 	script := "#!/bin/sh\ntouch \"$FLOWDEV_TEST_SYNC/dump-started\"\nwhile [ ! -f \"$FLOWDEV_TEST_SYNC/release\" ]; do sleep 0.05; done\nexec pg_dump \"$@\"\n"
+	if runtime.GOOS == "windows" {
+		wrapper += ".cmd"
+		script = "@echo off\r\nif not exist \"%FLOWDEV_TEST_SYNC%\\dump-started\" type nul > \"%FLOWDEV_TEST_SYNC%\\dump-started\"\r\n:wait\r\nif exist \"%FLOWDEV_TEST_SYNC%\\release\" goto run\r\ntimeout /t 1 /nobreak >nul\r\ngoto wait\r\n:run\r\npg_dump %*\r\n"
+	}
 	if err = os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

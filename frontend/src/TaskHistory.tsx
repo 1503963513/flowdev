@@ -56,6 +56,18 @@ function dueText(value: unknown): string {
   return typeof value === 'string' && value ? formatDateTime(value) : '未设置';
 }
 
+function labelNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const name = typeof item === 'string' ? item : textValue(asRecord(item).name);
+    return name ? [name] : [];
+  });
+}
+
+function labelListText(names: string[]): string {
+  return `“${names.join('、')}”`;
+}
+
 function changeSummary(value: unknown): string {
   const changes = asRecord(value);
   const parts: string[] = [];
@@ -84,6 +96,24 @@ function changeSummary(value: unknown): string {
     const nextDue = dueChange.to;
     parts.push(nextDue ? `截止时间改为 ${dueText(nextDue)}` : '清除了截止时间');
   }
+  if (Object.prototype.hasOwnProperty.call(changes, 'category')) {
+    const categoryChange = asRecord(changes.category);
+    const from = textValue(categoryChange.from);
+    const to = textValue(categoryChange.to);
+    if (to) parts.push(`分类改为“${to}”`);
+    else if (from) parts.push(`清除了分类“${from}”，任务变为未分类`);
+    else parts.push('清除了任务分类');
+  }
+  if (Object.prototype.hasOwnProperty.call(changes, 'labels')) {
+    const labelChange = asRecord(changes.labels);
+    const before = labelNames(labelChange.from);
+    const after = labelNames(labelChange.to);
+    const added = after.filter(name => !before.includes(name));
+    const removed = before.filter(name => !after.includes(name));
+    if (added.length > 0) parts.push(`添加了标签${labelListText(added)}`);
+    if (removed.length > 0) parts.push(`移除了标签${labelListText(removed)}`);
+    if (added.length === 0 && removed.length === 0) parts.push('更新了任务标签');
+  }
   return parts.length > 0 ? parts.join('；') : '修改了任务信息';
 }
 
@@ -103,8 +133,60 @@ export function describeTaskHistory(entry: Pick<TaskHistoryEntry, 'action' | 'de
       return { text: '认领了任务' };
     case 'task.started':
       return { text: '开始处理任务' };
-    case 'task.submitted':
-      return { text: '提交了验收' };
+    case 'task.submitted': {
+      const unfinished = typeof details.unfinished_checklist_items === 'number' ? details.unfinished_checklist_items : 0;
+      return { text: unfinished > 0 ? `提交了验收（提交时还有 ${unfinished} 项检查项未完成）` : '提交了验收' };
+    }
+    case 'checklist.created': {
+      const title = firstText(details.title, '未命名清单');
+      return { text: `添加了检查清单“${title}”` };
+    }
+    case 'checklist.reordered':
+      return { text: '调整了检查清单顺序' };
+    case 'checklist.updated': {
+      const titleChange = asRecord(asRecord(details.changes).title);
+      const from = textValue(titleChange.from);
+      const to = textValue(titleChange.to);
+      return { text: from && to ? `将检查清单“${from}”重命名为“${to}”` : '重命名了检查清单' };
+    }
+    case 'checklist.deleted': {
+      const title = firstText(details.title, '未命名清单');
+      const itemCount = typeof details.item_count === 'number' ? details.item_count : 0;
+      return { text: `删除了检查清单“${title}”${itemCount > 0 ? `及其中的 ${itemCount} 个检查项` : ''}` };
+    }
+    case 'checklist.item_added': {
+      const checklistTitle = firstText(details.checklist_title, '检查清单');
+      const title = firstText(details.title, '未命名检查项');
+      return { text: `在“${checklistTitle}”中添加了检查项“${title}”` };
+    }
+    case 'checklist.item_updated': {
+      const checklistTitle = firstText(details.checklist_title, '检查清单');
+      const originalTitle = firstText(details.title, '检查项');
+      const changes = asRecord(details.changes);
+      const titleChange = asRecord(changes.title);
+      const from = textValue(titleChange.from);
+      const to = textValue(titleChange.to);
+      const completedChange = asRecord(changes.completed);
+      const hasCompletion = Object.prototype.hasOwnProperty.call(completedChange, 'to') && typeof completedChange.to === 'boolean';
+      const parts: string[] = [];
+      if (from && to) parts.push(`重命名为“${to}”`);
+      if (hasCompletion) parts.push(completedChange.to === true ? '标记为完成' : '取消勾选');
+      if (parts.length === 0) return { text: `更新了“${checklistTitle}”中的检查项“${originalTitle}”` };
+      if (from && to && hasCompletion) return { text: `将检查项“${from}”${parts.join('，并')}` };
+      if (from && to) return { text: `将“${checklistTitle}”中的检查项“${from}”${parts[0]}` };
+      return { text: `${completedChange.to === true ? '勾选完成' : '取消勾选'}了“${checklistTitle}”中的检查项“${originalTitle}”` };
+    }
+    case 'checklist.item_deleted': {
+      const checklistTitle = firstText(details.checklist_title, '检查清单');
+      const title = firstText(details.title, '未命名检查项');
+      return { text: `在“${checklistTitle}”中删除了检查项“${title}”` };
+    }
+    case 'checklist.items_reordered': {
+      const checklistTitle = firstText(details.checklist_title, '检查清单');
+      return { text: `调整了“${checklistTitle}”中的检查项顺序` };
+    }
+    case 'task.unassigned':
+      return { text: `清除了负责人 ${personName(details.from)}` };
     case 'task.transferred': {
       const from = personName(details.from);
       const to = personName(details.to);
@@ -116,6 +198,19 @@ export function describeTaskHistory(entry: Pick<TaskHistoryEntry, 'action' | 'de
       return { text: '退回了任务，要求继续处理', noteLabel: '退回原因', note: textValue(details.reason) };
     case 'task.cancelled':
       return { text: '取消了任务', noteLabel: '取消说明', note };
+    case 'task.relation_created':
+    case 'task.relation_removed': {
+      const other = asRecord(details.related_task);
+      const number = firstText(other.number, details.related_task_number, details.target_number, details.task_number);
+      const title = firstText(other.title, details.related_task_title, details.target_title, details.task_title);
+      const reference = [number, title].filter(Boolean).join(' · ') || '另一项任务';
+      const kind = firstText(details.kind, details.role);
+      const created = entry.action === 'task.relation_created';
+      if (kind === 'related') return { text: `${created ? '关联了任务' : '解除了与任务的关联'} ${reference}` };
+      if (kind === 'blocked_by' || kind === 'blocked') return { text: created ? `将当前任务标记为被 ${reference} 阻塞` : `解除了当前任务对 ${reference} 的阻塞依赖` };
+      if (kind === 'blocks' || kind === 'blocking') return { text: created ? `将当前任务标记为阻塞 ${reference}` : `解除了当前任务对 ${reference} 的阻塞` };
+      return { text: `${created ? '添加了任务关系' : '解除了一条任务关系'}：${reference}` };
+    }
     case 'comment.created':
     case 'task.comment_created':
       return { text: '发表了评论' };

@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
-import { Bell, ChevronDown, ChevronRight, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Power, Settings2, UsersRound } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, ClipboardList, FolderKanban, Home, ListChecks, LogOut, MessageSquareText, Power, Settings2, UsersRound } from 'lucide-react';
 import { ApiError, apiRequest, createAccountsApi, createDashboardApi, createNotificationsApi, createProjectsApi, createTasksApi, isSystemAdmin, Session, Task, User } from './api';
 import AccountSettings from './AccountSettings';
 import AdminAccounts from './AdminAccounts';
+import ProjectChecklistTemplates, { SystemChecklistTemplates } from './ProjectChecklistTemplates';
 import Projects from './Projects';
 import MyTasks from './MyTasks';
 import ScreenshotSettings from './ScreenshotSettings';
@@ -21,12 +22,13 @@ import { useNotificationRuntime } from './useNotificationRuntime';
 import { capturePrimaryScreenFile, deliverCapturedScreenshot, readScreenshotShortcut, registerScreenshotShortcut, screenshotCaptureErrorMessage, storeScreenshotShortcut, type ScreenshotShortcutStatus } from './screenshotShortcut';
 import './style.css';
 import './workspace-refinement.css';
+import './task-taxonomy-filters.css';
 import './account-menu.css';
 import { taskIdFromLink } from './taskLinks';
 
 type SavedSession = { server: string; token: string };
 type AuthResult = Session & { token: string };
-type View = 'home' | 'settings' | 'accounts' | 'projects' | 'tasks' | 'messages' | 'task';
+type View = 'home' | 'settings' | 'accounts' | 'templates' | 'projects' | 'tasks' | 'messages' | 'task';
 
 export function serverUrl(value: string): string {
   const input = value.trim();
@@ -415,7 +417,7 @@ export default function App() {
   }
 
   const admin = isSystemAdmin(session.user);
-  const activeView: View = view === 'accounts' && !admin ? 'home' : view;
+  const activeView: View = (view === 'accounts' || view === 'templates') && !admin ? 'home' : view;
   const navigate = (next: View) => {
     setAccountMenuOpen(false);
     setNotice('');
@@ -427,7 +429,7 @@ export default function App() {
     setView(next);
   };
   const connectionLabel = notifications.connection === 'online' ? '已连接团队服务器' : notifications.connection === 'offline' ? '连接中断，正在重连' : '正在连接团队服务器';
-  const viewLabel: Record<View, string> = { home: '工作台', tasks: '我的待办', messages: '消息中心', projects: projectTarget ? '项目详情' : '项目', settings: '账号设置', accounts: '账号管理', task: '任务详情' };
+  const viewLabel: Record<View, string> = { home: '工作台', tasks: '我的待办', messages: '消息中心', projects: projectTarget ? '项目详情' : '项目', settings: '账号设置', accounts: '账号管理', templates: '清单模板', task: '任务详情' };
   const openProject = (projectId: string) => {
     setAccountMenuOpen(false);
     setNotice('');
@@ -479,18 +481,20 @@ export default function App() {
         <button type="button" className={`nav-item${activeView === 'messages' ? ' active' : ''}`} aria-current={activeView === 'messages' ? 'page' : undefined} onClick={() => navigate('messages')}><span className="nav-icon" aria-hidden="true"><MessageSquareText size={16} strokeWidth={1.9} /></span><span>消息中心</span>{notifications.unreadCount > 0 && <span className="nav-badge">{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</span>}</button>
         <button type="button" className={`nav-item${activeView === 'projects' ? ' active' : ''}`} aria-current={activeView === 'projects' ? 'page' : undefined} onClick={() => navigate('projects')}><span className="nav-icon" aria-hidden="true"><FolderKanban size={16} strokeWidth={1.9} /></span>项目</button>
         {admin && <><p className="nav-group-label nav-system">系统</p>
-          <button type="button" className={`nav-item${activeView === 'accounts' ? ' active' : ''}`} aria-current={activeView === 'accounts' ? 'page' : undefined} onClick={() => navigate('accounts')}><span className="nav-icon" aria-hidden="true"><UsersRound size={16} strokeWidth={1.9} /></span>账号管理</button></>}
+          <button type="button" className={`nav-item${activeView === 'accounts' ? ' active' : ''}`} aria-current={activeView === 'accounts' ? 'page' : undefined} onClick={() => navigate('accounts')}><span className="nav-icon" aria-hidden="true"><UsersRound size={16} strokeWidth={1.9} /></span>账号管理</button>
+          <button type="button" className={`nav-item${activeView === 'templates' ? ' active' : ''}`} aria-current={activeView === 'templates' ? 'page' : undefined} onClick={() => navigate('templates')}><span className="nav-icon" aria-hidden="true"><ClipboardList size={16} strokeWidth={1.9} /></span>清单模板</button></>}
         <div className={`sidebar-footer connection-${notifications.connection}`}><span className="connection-dot" />{connectionLabel}<small>{server.replace(/^https?:\/\//, '')}</small></div>
       </aside>
       <section className={`workspace-content${activeView === 'projects' ? ' workspace-content-projects' : ''}`}>
         <ClientReleaseNotice base={serverUrl(server)} />
         {activeView === 'home' && dashboardApi && <Dashboard api={dashboardApi} displayName={session.user.display_name} notice={notice} pageError={error} refreshSignal={notifications.items[0]?.id ?? ''} onOpenTask={openDashboardTask} onOpenTasks={() => navigate('tasks')} onOpenProjects={() => navigate('projects')} onSessionExpired={handleSessionExpired} />}
-        {activeView === 'tasks' && tasksApi && <MyTasks api={tasksApi} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} />}
+        {activeView === 'tasks' && tasksApi && <MyTasks api={tasksApi} projectsApi={projectsApi ?? undefined} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} />}
         {activeView === 'messages' && <MessageCenter runtime={notifications} />}
         {activeView === 'task' && selectedTaskId && tasksApi && <TaskDetailView key={selectedTaskId + ":" + taskOpenRevision} api={tasksApi} taskId={selectedTaskId} currentUserId={session.user.id} backLabel={taskFromLink || taskFromHome ? '返回工作台' : '返回消息中心'} onBack={() => { pendingNotificationRef.current = null; setSelectedTaskId(null); setView(taskFromLink || taskFromHome ? 'home' : 'messages'); setTaskFromHome(false); notifications.refresh(); }} onSessionExpired={handleLinkedTaskSessionExpired} onLoaded={handleNotificationTaskLoaded} onChanged={notifications.refresh} />}
         {activeView === 'projects' && projectsApi && <Projects api={projectsApi} tasksApi={tasksApi ?? undefined} currentUserId={session.user.id} isSystemAdmin={admin} onSessionExpired={handleSessionExpired} openProjectId={projectTarget} onOpenProjectHandled={() => setProjectTarget(null)} />}
         {activeView === 'settings' && <div className="settings-view"><div className="page-heading"><div><p className="eyebrow">账号设置</p><h3>个人账号</h3><p className="hint">维护显示名称、登录密码和桌面截图快捷键。</p></div></div><AccountSettings base={serverUrl(server)} session={session} onUserUpdated={handleUserUpdated} onPasswordChanged={handlePasswordChanged} onSessionExpired={handleSessionExpired} /><ScreenshotSettings shortcut={screenshotShortcut} status={screenshotStatus} onChange={changeScreenshotShortcut} /></div>}
         {activeView === 'accounts' && admin && accountsApi && <AdminAccounts api={accountsApi} currentUserId={session.user.id} onSessionExpired={handleSessionExpired} onAccessDenied={handleAccessDenied} />}
+        {activeView === 'templates' && admin && projectsApi && <SystemChecklistTemplates api={projectsApi} onSessionExpired={handleSessionExpired} onAccessDenied={handleAccessDenied} />}
       </section>
     </div>
     {quickScreenshot && projectsApi && tasksApi && <QuickScreenshotTask projectsApi={projectsApi} tasksApi={tasksApi} file={quickScreenshot} onSessionExpired={handleSessionExpired} onClose={() => setQuickScreenshot(null)} onCreated={task => { setQuickScreenshot(null); setNotice(`已用截图创建任务 ${task.number}。`); setView('home'); }} />}

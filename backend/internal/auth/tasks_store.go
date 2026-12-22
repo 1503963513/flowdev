@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -45,34 +46,62 @@ type TaskUser struct {
 	Active      bool   `json:"active"`
 }
 
+// TaskParentRef is the compact parent reference shown with a subtask. It is
+// intentionally limited to navigation context; the parent remains a full task.
+type TaskParentRef struct {
+	ID     string `json:"id"`
+	Number string `json:"number"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+// SubtaskProgress is derived from current child states. Effective excludes
+// cancelled children; Percent is nil when no effective children exist.
+type SubtaskProgress struct {
+	Total             int  `json:"total"`
+	Pending           int  `json:"pending"`
+	InProgress        int  `json:"in_progress"`
+	PendingAcceptance int  `json:"pending_acceptance"`
+	Completed         int  `json:"completed"`
+	Cancelled         int  `json:"cancelled"`
+	Effective         int  `json:"effective"`
+	Remaining         int  `json:"remaining"`
+	Percent           *int `json:"percent"`
+}
+
 type Task struct {
-	ID              string      `json:"id"`
-	Number          string      `json:"number"`
-	ProjectID       string      `json:"project_id"`
-	ProjectName     string      `json:"project_name"`
-	ProjectArchived bool        `json:"project_archived"`
-	Title           string      `json:"title"`
-	Description     string      `json:"description"`
-	Priority        string      `json:"priority"`
-	Status          string      `json:"status"`
-	DueAt           *time.Time  `json:"due_at"`
-	Creator         TaskUser    `json:"creator"`
-	Assignee        *TaskUser   `json:"assignee"`
-	Version         int64       `json:"version"`
-	Overdue         bool        `json:"overdue"`
-	CanEdit         bool        `json:"can_edit"`
-	CanAssign       bool        `json:"can_assign"`
-	CanClaim        bool        `json:"can_claim"`
-	CanStart        bool        `json:"can_start"`
-	CanSubmit       bool        `json:"can_submit"`
-	CanTransfer     bool        `json:"can_transfer"`
-	CanAccept       bool        `json:"can_accept"`
-	CanReject       bool        `json:"can_reject"`
-	CanCancel       bool        `json:"can_cancel"`
-	CanReopen       bool        `json:"can_reopen"`
-	Images          []TaskImage `json:"images"`
-	CreatedAt       time.Time   `json:"created_at"`
-	UpdatedAt       time.Time   `json:"updated_at"`
+	ID               string          `json:"id"`
+	Number           string          `json:"number"`
+	ProjectID        string          `json:"project_id"`
+	ProjectName      string          `json:"project_name"`
+	ProjectArchived  bool            `json:"project_archived"`
+	Title            string          `json:"title"`
+	Description      string          `json:"description"`
+	Priority         string          `json:"priority"`
+	Status           string          `json:"status"`
+	Category         *TaskCategory   `json:"category"`
+	Labels           []TaskLabel     `json:"labels"`
+	ParentTask       *TaskParentRef  `json:"parent_task,omitempty"`
+	SubtaskProgress  SubtaskProgress `json:"subtask_progress"`
+	DueAt            *time.Time      `json:"due_at"`
+	Creator          TaskUser        `json:"creator"`
+	Assignee         *TaskUser       `json:"assignee"`
+	Version          int64           `json:"version"`
+	Overdue          bool            `json:"overdue"`
+	CanEdit          bool            `json:"can_edit"`
+	CanAssign        bool            `json:"can_assign"`
+	CanClaim         bool            `json:"can_claim"`
+	CanStart         bool            `json:"can_start"`
+	CanSubmit        bool            `json:"can_submit"`
+	CanTransfer      bool            `json:"can_transfer"`
+	CanAccept        bool            `json:"can_accept"`
+	CanReject        bool            `json:"can_reject"`
+	CanCancel        bool            `json:"can_cancel"`
+	CanReopen        bool            `json:"can_reopen"`
+	CanCreateSubtask bool            `json:"can_create_subtask"`
+	Images           []TaskImage     `json:"images"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 type TaskPage struct {
@@ -88,6 +117,8 @@ type CreateTaskInput struct {
 	Priority    string     `json:"priority,omitempty"`
 	AssigneeID  *string    `json:"assignee_id,omitempty"`
 	DueAt       *time.Time `json:"due_at,omitempty"`
+	CategoryID  *string    `json:"category_id,omitempty"`
+	LabelIDs    []string   `json:"label_ids,omitempty"`
 	ImageIDs    []string   `json:"image_ids,omitempty"`
 }
 
@@ -114,13 +145,37 @@ func (o *OptionalTaskTime) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// OptionalTaskCategory distinguishes an omitted category from an explicit null.
+// Older clients omit category_id and must not clear an existing category.
+type OptionalTaskCategory struct {
+	Set   bool
+	Value *string
+}
+
+func (o *OptionalTaskCategory) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var parsed string
+	if err := json.Unmarshal(trimmed, &parsed); err != nil {
+		return err
+	}
+	o.Value = &parsed
+	return nil
+}
+
 type UpdateTaskInput struct {
-	Version     int64            `json:"version"`
-	Title       *string          `json:"title"`
-	Description *string          `json:"description"`
-	Priority    *string          `json:"priority"`
-	DueAt       OptionalTaskTime `json:"due_at"`
-	ImageIDs    *[]string        `json:"image_ids,omitempty"`
+	Version     int64                `json:"version"`
+	Title       *string              `json:"title"`
+	Description *string              `json:"description"`
+	Priority    *string              `json:"priority"`
+	DueAt       OptionalTaskTime     `json:"due_at"`
+	CategoryID  OptionalTaskCategory `json:"category_id"`
+	LabelIDs    OptionalTaskLabels   `json:"label_ids"`
+	ImageIDs    *[]string            `json:"image_ids,omitempty"`
 }
 
 type AssignTaskInput struct {
@@ -133,25 +188,33 @@ type ClaimTaskInput struct {
 }
 
 type TaskFilter struct {
-	Query      string
-	Status     string
-	AssigneeID string
-	Unassigned bool
-	Priority   string
-	Sort       string
-	Page       int
-	PageSize   int
+	Query         string
+	Status        string
+	AssigneeID    string
+	Unassigned    bool
+	Priority      string
+	CategoryID    string
+	LabelIDs      []string
+	Uncategorized bool
+	Unlabeled     bool
+	Sort          string
+	Page          int
+	PageSize      int
 }
 
 type MyTaskFilter struct {
-	Scope     string
-	ProjectID string
-	Query     string
-	Status    string
-	Priority  string
-	Sort      string
-	Page      int
-	PageSize  int
+	Scope         string
+	ProjectID     string
+	Query         string
+	Status        string
+	Priority      string
+	CategoryID    string
+	LabelIDs      []string
+	Uncategorized bool
+	Unlabeled     bool
+	Sort          string
+	Page          int
+	PageSize      int
 }
 
 type TaskStore interface {
@@ -170,9 +233,14 @@ type TaskStore interface {
 	CancelTask(context.Context, string, string, TaskCancelInput) (Task, error)
 	ReopenTask(context.Context, string, string, TaskReopenInput) (Task, error)
 	ListTaskHistory(context.Context, string, string, int, int) (TaskHistoryPage, error)
+	ListSubtasks(context.Context, string, string) (SubtaskPage, error)
+	CreateSubtask(context.Context, string, string, CreateSubtaskInput) (Task, error)
+	ListTaskRelations(context.Context, string, string) (TaskRelationPage, error)
+	CreateTaskRelation(context.Context, string, string, CreateTaskRelationInput) (TaskRelation, error)
+	DeleteTaskRelation(context.Context, string, string, string) error
 }
 
-const taskSelectColumns = `t.id::text,t.project_id::text,p.name,p.archived,t.task_number,t.title,t.description,t.priority,t.status,t.due_at,
+const taskSelectColumns = `t.id::text,t.project_id::text,p.name,p.archived,t.task_number,t.title,t.description,t.priority,t.status,COALESCE(tc.id::text,''),COALESCE(tc.name,''),t.due_at,
 	cu.id::text,cu.username,cu.display_name,cu.active,
 	au.id::text,au.username,au.display_name,au.active,
 	t.version,t.created_at,t.updated_at,
@@ -182,12 +250,28 @@ const taskSelectColumns = `t.id::text,t.project_id::text,p.name,p.archived,t.tas
 	COALESCE((SELECT jsonb_agg(jsonb_build_object(
 		'id',i.id::text,'project_id',i.project_id::text,'task_id',i.task_id::text,
 		'original_name',i.original_name,'mime_type',i.mime_type,'size',i.byte_size,'created_at',i.created_at)
-		ORDER BY i.created_at,i.id) FROM images i WHERE i.task_id=t.id),'[]'::jsonb)`
+		ORDER BY i.created_at,i.id) FROM images i WHERE i.task_id=t.id),'[]'::jsonb),
+	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id::text,'name',l.name) ORDER BY l.created_at,l.id)
+		FROM task_labels tl JOIN project_labels l ON l.id=tl.label_id AND l.project_id=t.project_id
+		WHERE tl.task_id=t.id),'[]'::jsonb),
+	COALESCE(parent_task.id::text,''),COALESCE(parent_task.task_number,''),COALESCE(parent_task.title,''),COALESCE(parent_task.status,''),
+	COALESCE(child_stats.total,0),COALESCE(child_stats.pending,0),COALESCE(child_stats.in_progress,0),COALESCE(child_stats.pending_acceptance,0),COALESCE(child_stats.completed,0),COALESCE(child_stats.cancelled,0)`
 
 const taskFromJoin = ` FROM tasks t
 	JOIN projects p ON p.id=t.project_id
+	LEFT JOIN project_categories tc ON tc.id=t.category_id AND tc.project_id=t.project_id
 	JOIN users cu ON cu.id=t.created_by
-	LEFT JOIN users au ON au.id=t.assignee_id`
+	LEFT JOIN users au ON au.id=t.assignee_id
+	LEFT JOIN tasks parent_task ON parent_task.id=t.parent_task_id
+	LEFT JOIN LATERAL (
+		SELECT count(*) AS total,
+			count(*) FILTER (WHERE child.status='pending') AS pending,
+			count(*) FILTER (WHERE child.status='in_progress') AS in_progress,
+			count(*) FILTER (WHERE child.status='pending_acceptance') AS pending_acceptance,
+			count(*) FILTER (WHERE child.status='completed') AS completed,
+			count(*) FILTER (WHERE child.status='cancelled') AS cancelled
+		FROM tasks child WHERE child.parent_task_id=t.id
+	) child_stats ON TRUE`
 
 const taskActiveMembershipJoin = ` EXISTS(SELECT 1 FROM project_members access_pm JOIN users access_u ON access_u.id=access_pm.user_id AND access_u.active WHERE access_pm.project_id=t.project_id AND access_pm.user_id=$1::bigint)`
 
@@ -275,16 +359,24 @@ func scanTaskView(row rowScanner, actorID string, actorSystemAdmin bool) (Task, 
 	var assigneeID, assigneeUsername, assigneeDisplay sql.NullString
 	var assigneeActive sql.NullBool
 	var overdue, isProjectAdmin, isMember bool
-	var imagesRaw []byte
+	var categoryID, categoryName string
+	var imagesRaw, labelsRaw []byte
+	var parentID, parentNumber, parentTitle, parentStatus string
+	var childTotal, childPending, childInProgress, childPendingAcceptance, childCompleted, childCancelled int
 	err := row.Scan(
 		&task.ID, &task.ProjectID, &task.ProjectName, &task.ProjectArchived,
-		&task.Number, &task.Title, &task.Description, &task.Priority, &task.Status, &dueAt,
+		&task.Number, &task.Title, &task.Description, &task.Priority, &task.Status, &categoryID, &categoryName, &dueAt,
 		&task.Creator.ID, &task.Creator.Username, &task.Creator.DisplayName, &task.Creator.Active,
 		&assigneeID, &assigneeUsername, &assigneeDisplay, &assigneeActive,
-		&task.Version, &task.CreatedAt, &task.UpdatedAt, &overdue, &isProjectAdmin, &isMember, &imagesRaw,
+		&task.Version, &task.CreatedAt, &task.UpdatedAt, &overdue, &isProjectAdmin, &isMember, &imagesRaw, &labelsRaw,
+		&parentID, &parentNumber, &parentTitle, &parentStatus,
+		&childTotal, &childPending, &childInProgress, &childPendingAcceptance, &childCompleted, &childCancelled,
 	)
 	if err != nil {
 		return Task{}, err
+	}
+	if categoryID != "" {
+		task.Category = &TaskCategory{ID: categoryID, Name: categoryName}
 	}
 	if dueAt.Valid {
 		due := dueAt.Time.UTC()
@@ -310,10 +402,22 @@ func scanTaskView(row rowScanner, actorID string, actorSystemAdmin bool) (Task, 
 	if task.Images == nil {
 		task.Images = make([]TaskImage, 0)
 	}
+	if len(labelsRaw) > 0 {
+		if err = json.Unmarshal(labelsRaw, &task.Labels); err != nil {
+			return Task{}, fmt.Errorf("decode task labels: %w", err)
+		}
+	}
+	if task.Labels == nil {
+		task.Labels = make([]TaskLabel, 0)
+	}
 	for i := range task.Images {
 		task.Images[i].CreatedAt = task.Images[i].CreatedAt.UTC()
 		task.Images[i].populateURLs()
 	}
+	if parentID != "" {
+		task.ParentTask = &TaskParentRef{ID: parentID, Number: parentNumber, Title: parentTitle, Status: parentStatus}
+	}
+	task.SubtaskProgress = deriveSubtaskProgress(childTotal, childPending, childInProgress, childPendingAcceptance, childCompleted, childCancelled)
 	manager := actorSystemAdmin || isProjectAdmin
 	assignee := task.Assignee != nil && task.Assignee.ID == actorID
 	creator := task.Creator.ID == actorID
@@ -324,13 +428,31 @@ func scanTaskView(row rowScanner, actorID string, actorSystemAdmin bool) (Task, 
 	task.CanAssign = active && unassignedPending && manager
 	task.CanClaim = active && unassignedPending && isMember
 	task.CanStart = active && assignee && isMember && task.Status == taskStatusPending
-	task.CanSubmit = active && assignee && isMember && task.Status == taskStatusInProgress
+	task.CanSubmit = active && assignee && isMember && task.Status == taskStatusInProgress && task.SubtaskProgress.Remaining == 0
 	task.CanTransfer = active && task.Assignee != nil && (task.Status == taskStatusPending || task.Status == taskStatusInProgress) && (assignee || manager)
 	task.CanAccept = active && task.Status == taskStatusPendingAcceptance && (creator || manager)
 	task.CanReject = task.CanAccept
-	task.CanCancel = active && (task.Status == taskStatusPending || task.Status == taskStatusInProgress || task.Status == taskStatusPendingAcceptance) && (creator || manager)
-	task.CanReopen = active && (task.Status == taskStatusCompleted || task.Status == taskStatusCancelled) && (creator || manager)
+	task.CanCancel = active && (task.Status == taskStatusPending || task.Status == taskStatusInProgress || task.Status == taskStatusPendingAcceptance) && (creator || manager) && task.SubtaskProgress.Remaining == 0
+	task.CanReopen = active && (task.Status == taskStatusCompleted || task.Status == taskStatusCancelled) && (creator || manager) && !parentLocksSubtaskReopen(task)
+	task.CanCreateSubtask = active && task.ParentTask == nil && (task.Status == taskStatusPending || task.Status == taskStatusInProgress) && (actorSystemAdmin || isMember)
 	return task, nil
+}
+
+func deriveSubtaskProgress(total, pending, inProgress, pendingAcceptance, completed, cancelled int) SubtaskProgress {
+	progress := SubtaskProgress{
+		Total: total, Pending: pending, InProgress: inProgress, PendingAcceptance: pendingAcceptance,
+		Completed: completed, Cancelled: cancelled, Effective: total - cancelled,
+		Remaining: pending + inProgress + pendingAcceptance,
+	}
+	if progress.Effective > 0 {
+		percent := int(math.Round(float64(completed) * 100 / float64(progress.Effective)))
+		progress.Percent = &percent
+	}
+	return progress
+}
+
+func parentLocksSubtaskReopen(task Task) bool {
+	return task.ParentTask != nil && (task.ParentTask.Status == taskStatusPendingAcceptance || task.ParentTask.Status == taskStatusCompleted)
 }
 
 func getTaskViewTx(ctx context.Context, tx *sql.Tx, actor projectActor, taskID string) (Task, error) {
@@ -640,6 +762,14 @@ func (s *Postgres) CreateTask(ctx context.Context, actorID, projectID string, in
 	if err = projectValidationList(problems); err != nil {
 		return Task{}, err
 	}
+	category, err := resolveTaskCategoryTx(ctx, tx, projectID, input.CategoryID)
+	if err != nil {
+		return Task{}, err
+	}
+	labels, err := resolveTaskLabelsTx(ctx, tx, projectID, input.LabelIDs)
+	if err != nil {
+		return Task{}, err
+	}
 	if assigneeValid && assigneeID != "" {
 		if err = ensureTaskAssigneeTx(ctx, tx, projectID, assigneeID); err != nil {
 			return Task{}, err
@@ -656,13 +786,20 @@ func (s *Postgres) CreateTask(ctx context.Context, actorID, projectID string, in
 	if dueAt != nil {
 		dueParam = *dueAt
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO tasks(project_id,task_number,title,description,priority,status,due_at,created_by,assignee_id)
-		VALUES($1::bigint,$2,$3,$4,$5,'pending',$6,$7::bigint,NULLIF($8,'')::bigint)
-		RETURNING id::text`, projectID, number, title, description, priority, dueParam, actor.ID, assigneeID).Scan(&taskID)
+	categoryParam := ""
+	if category != nil {
+		categoryParam = category.ID
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO tasks(project_id,task_number,title,description,priority,status,due_at,created_by,assignee_id,category_id)
+		VALUES($1::bigint,$2,$3,$4,$5,'pending',$6,$7::bigint,NULLIF($8,'')::bigint,NULLIF($9,'')::bigint)
+		RETURNING id::text`, projectID, number, title, description, priority, dueParam, actor.ID, assigneeID, categoryParam).Scan(&taskID)
 	if err != nil {
 		return Task{}, err
 	}
 	if _, _, err = s.attachTaskImagesTx(ctx, tx, actor.ID, projectID, taskID, input.ImageIDs); err != nil {
+		return Task{}, err
+	}
+	if err = replaceTaskLabelsTx(ctx, tx, taskID, labels); err != nil {
 		return Task{}, err
 	}
 	created, err := getTaskViewTx(ctx, tx, actor, taskID)
@@ -672,6 +809,12 @@ func (s *Postgres) CreateTask(ctx context.Context, actorID, projectID string, in
 	createdDetails := map[string]any{"number": created.Number, "title": created.Title, "priority": created.Priority, "status": created.Status, "image_count": len(created.Images)}
 	if created.Assignee != nil {
 		createdDetails["assignee_id"] = created.Assignee.ID
+	}
+	if created.Category != nil {
+		createdDetails["category"] = created.Category.Name
+	}
+	if len(created.Labels) > 0 {
+		createdDetails["labels"] = taskLabelHistoryValue(created.Labels)
 	}
 	if err = insertTaskHistoryTx(ctx, tx, taskID, actor.ID, "task.created", createdDetails); err != nil {
 		return Task{}, err
@@ -760,7 +903,7 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 	if input.Version != task.Version {
 		return Task{}, ErrTaskConflict
 	}
-	if input.Title == nil && input.Description == nil && input.Priority == nil && !input.DueAt.Set && input.ImageIDs == nil {
+	if input.Title == nil && input.Description == nil && input.Priority == nil && !input.DueAt.Set && !input.CategoryID.Set && !input.LabelIDs.Set && input.ImageIDs == nil {
 		return Task{}, projectValidation("request", "至少需要修改一个任务字段。")
 	}
 
@@ -769,6 +912,8 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 	newDescription := task.Description
 	newPriority := task.Priority
 	newDueAt := task.DueAt
+	newCategory := task.Category
+	newLabels := task.Labels
 	if input.Title != nil {
 		var message string
 		newTitle, message = normalizeTaskTitle(*input.Title)
@@ -797,6 +942,18 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 			problems = append(problems, FieldError{Field: "due_at", Message: message})
 		}
 	}
+	if input.CategoryID.Set {
+		newCategory, err = resolveTaskCategoryTx(ctx, tx, task.ProjectID, input.CategoryID.Value)
+		if err != nil {
+			return Task{}, err
+		}
+	}
+	if input.LabelIDs.Set {
+		newLabels, err = resolveTaskLabelsTx(ctx, tx, task.ProjectID, input.LabelIDs.Value)
+		if err != nil {
+			return Task{}, err
+		}
+	}
 	if err = projectValidationList(problems); err != nil {
 		return Task{}, err
 	}
@@ -811,6 +968,13 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 			dueChanged = true
 		}
 	}
+	categoryChanged := false
+	if input.CategoryID.Set {
+		if (task.Category == nil) != (newCategory == nil) || (task.Category != nil && newCategory != nil && task.Category.ID != newCategory.ID) {
+			categoryChanged = true
+		}
+	}
+	labelsChanged := input.LabelIDs.Set && !sameTaskLabels(task.Labels, newLabels)
 	changes := make(map[string]any)
 	if newTitle != task.Title {
 		changes["title"] = map[string]string{"from": task.Title, "to": newTitle}
@@ -823,6 +987,12 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 	}
 	if dueChanged {
 		changes["due_at"] = map[string]any{"from": taskDueValue(task.DueAt), "to": taskDueValue(newDueAt)}
+	}
+	if categoryChanged {
+		changes["category"] = map[string]any{"from": categoryHistoryValue(task.Category), "to": categoryHistoryValue(newCategory)}
+	}
+	if labelsChanged {
+		changes["labels"] = map[string]any{"from": taskLabelHistoryValue(task.Labels), "to": taskLabelHistoryValue(newLabels)}
 	}
 	imagesChanged := false
 	if input.ImageIDs != nil {
@@ -855,7 +1025,7 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 			changes["images"] = taskImageHistoryChange(added, removed)
 		}
 	}
-	if newTitle == task.Title && newDescription == task.Description && newPriority == task.Priority && !dueChanged && !imagesChanged {
+	if newTitle == task.Title && newDescription == task.Description && newPriority == task.Priority && !dueChanged && !categoryChanged && !labelsChanged && !imagesChanged {
 		if err = tx.Commit(); err != nil {
 			return Task{}, err
 		}
@@ -865,8 +1035,12 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 	if newDueAt != nil {
 		dueParam = *newDueAt
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET title=$1,description=$2,priority=$3,due_at=$4,version=version+1,updated_at=now()
-		WHERE id=$5::bigint AND version=$6`, newTitle, newDescription, newPriority, dueParam, taskID, input.Version)
+	var categoryParam any
+	if newCategory != nil {
+		categoryParam = newCategory.ID
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET title=$1,description=$2,priority=$3,due_at=$4,category_id=$5,version=version+1,updated_at=now()
+		WHERE id=$6::bigint AND version=$7`, newTitle, newDescription, newPriority, dueParam, categoryParam, taskID, input.Version)
 	if err != nil {
 		return Task{}, err
 	}
@@ -876,6 +1050,11 @@ func (s *Postgres) UpdateTask(ctx context.Context, actorID, taskID string, input
 	}
 	if affected == 0 {
 		return Task{}, ErrTaskConflict
+	}
+	if labelsChanged {
+		if err = replaceTaskLabelsTx(ctx, tx, taskID, newLabels); err != nil {
+			return Task{}, err
+		}
 	}
 	if err = insertTaskHistoryTx(ctx, tx, taskID, actor.ID, "task.updated", map[string]any{"changes": changes}); err != nil {
 		return Task{}, err
@@ -1090,6 +1269,10 @@ func (s *Postgres) ListProjectTasks(ctx context.Context, actorID, projectID stri
 		args = append(args, query)
 		where = append(where, fmt.Sprintf("POSITION(lower($%d) IN lower(t.title || ' ' || t.task_number)) > 0", len(args)))
 	}
+	where, args, err = appendTaskTaxonomyFilter(where, args, filter.CategoryID, filter.LabelIDs, filter.Uncategorized, filter.Unlabeled)
+	if err != nil {
+		return TaskPage{}, err
+	}
 	orderBy := "t.updated_at DESC,t.id DESC"
 	switch filter.Sort {
 	case "", "updated_desc":
@@ -1192,6 +1375,10 @@ func (s *Postgres) ListMyTasks(ctx context.Context, actorID string, filter MyTas
 	if query := strings.TrimSpace(filter.Query); query != "" {
 		args = append(args, query)
 		where = append(where, fmt.Sprintf("POSITION(lower($%d) IN lower(t.title || ' ' || t.task_number)) > 0", len(args)))
+	}
+	where, args, err = appendTaskTaxonomyFilter(where, args, filter.CategoryID, filter.LabelIDs, filter.Uncategorized, filter.Unlabeled)
+	if err != nil {
+		return TaskPage{}, err
 	}
 	sortMode := filter.Sort
 	if sortMode == "" || sortMode == "default" {

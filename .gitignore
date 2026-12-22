@@ -31,3 +31,9 @@ Thumbs.db
 !/.scratch/project-task-management/issues/
 /.scratch/project-task-management/issues/*
 !/.scratch/project-task-management/issues/*.md
+!/.scratch/task-collaboration/
+/.scratch/task-collaboration/*
+!/.scratch/task-collaboration/spec.md
+!/.scratch/task-collaboration/issues/
+/.scratch/task-collaboration/issues/*
+!/.scratch/task-collaboration/issues/*.md

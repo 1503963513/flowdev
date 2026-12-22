@@ -41,6 +41,25 @@ function makeApi(overrides: Partial<ProjectsApi> = {}): ProjectsApi {
     addRepository: vi.fn(async (_projectId: string, input) => ({ id: 'r1', project_id: project.id, ...input })),
     updateRepository: vi.fn(async (_projectId: string, repositoryId: string, input) => ({ id: repositoryId, project_id: project.id, name: input.name ?? '', url: input.url ?? '' })),
     deleteRepository: vi.fn(async () => undefined),
+    listCategories: vi.fn(async () => []),
+    addCategory: vi.fn(async (_projectId: string, input: { name: string }) => ({ id: 'c-new', project_id: project.id, name: input.name, task_count: 0 })),
+    updateCategory: vi.fn(async (_projectId: string, categoryId: string, input: { name: string }) => ({ id: categoryId, project_id: project.id, name: input.name, task_count: 0 })),
+    getCategoryDeleteImpact: vi.fn(async (_projectId: string, categoryId: string) => ({ category_id: categoryId, name: '功能需求', task_count: 0 })),
+    deleteCategory: vi.fn(async () => undefined),
+    listLabels: vi.fn(async () => []),
+    addLabel: vi.fn(async (_projectId: string, input: { name: string }) => ({ id: 'l-new', project_id: project.id, name: input.name, task_count: 0 })),
+    updateLabel: vi.fn(async (_projectId: string, labelId: string, input: { name: string }) => ({ id: labelId, project_id: project.id, name: input.name, task_count: 0 })),
+    getLabelDeleteImpact: vi.fn(async (_projectId: string, labelId: string) => ({ label_id: labelId, name: '紧急跟进', task_count: 0 })),
+    deleteLabel: vi.fn(async () => undefined),
+    listSystemChecklistTemplates: vi.fn(async () => []),
+    createSystemChecklistTemplate: vi.fn(),
+    updateSystemChecklistTemplate: vi.fn(),
+    deleteSystemChecklistTemplate: vi.fn(async () => undefined),
+    listProjectChecklistTemplates: vi.fn(async () => []),
+    createProjectChecklistTemplate: vi.fn(),
+    updateProjectChecklistTemplate: vi.fn(),
+    deleteProjectChecklistTemplate: vi.fn(async () => undefined),
+    copySystemChecklistTemplate: vi.fn(),
     listActivity: vi.fn(async () => emptyActivity),
     searchUsers: vi.fn(async () => [{ id: '10', username: 'admin', display_name: '王管理', active: true, is_system_admin: true }]),
     searchMemberCandidates: vi.fn(async () => [candidate]),
@@ -304,6 +323,96 @@ describe('项目空间', () => {
     await interaction.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+  it('在项目资料抽屉切换任务分类，并随项目归档状态隐藏写操作', async () => {
+    let archived = false;
+    const categories = [
+      { id: 'c1', project_id: '7', name: '功能需求', task_count: 1 },
+      { id: 'c2', project_id: '7', name: '缺陷问题', task_count: 0 },
+    ];
+    const api = makeApi({
+      listProjects: vi.fn(async () => page([project])),
+      getProject: vi.fn(async () => ({ project: { ...project, archived }, members: [adminMember, alice], repositories: [] })),
+      listCategories: vi.fn(async () => categories),
+    });
+    const interaction = userEvent.setup();
+    render(<Projects api={api} currentUserId="1" isSystemAdmin={false} onSessionExpired={vi.fn()} />);
+    await interaction.click(await screen.findByRole('button', { name: '查看项目：项目甲' }));
+    await interaction.click(screen.getByRole('button', { name: /^团队成员管理 2$/ }));
+    const drawer = screen.getByRole('dialog', { name: '团队成员管理' });
+    expect(within(drawer).getByRole('tab', { name: 'Git 仓库' })).toBeTruthy();
+    await interaction.click(within(drawer).getByRole('tab', { name: '任务分类' }));
+    expect(within(drawer).getByRole('heading', { name: /任务分类/ })).toBeTruthy();
+    expect(await within(drawer).findByText('功能需求')).toBeTruthy();
+    expect(within(drawer).getByText('1 项任务正在使用')).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '添加分类' })).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '编辑分类：功能需求' })).toBeTruthy();
+    await interaction.click(within(drawer).getByRole('button', { name: '关闭管理面板' }));
+
+    archived = true;
+    await interaction.click(screen.getByRole('button', { name: '归档项目' }));
+    await interaction.click(screen.getByRole('button', { name: '确认归档' }));
+    await screen.findByText(/项目已归档，内容已设为只读/);
+    await interaction.click(screen.getByRole('button', { name: /^团队成员管理 2$/ }));
+    const archivedDrawer = screen.getByRole('dialog', { name: '团队成员管理' });
+    await interaction.click(within(archivedDrawer).getByRole('tab', { name: '任务分类' }));
+    expect(await within(archivedDrawer).findByText('功能需求')).toBeTruthy();
+    expect(within(archivedDrawer).queryByRole('button', { name: /添加分类|编辑分类|删除分类/ })).toBeNull();
+    expect(within(archivedDrawer).getByText('项目已归档，分类仅供查看。')).toBeTruthy();
+  });
+
+  it('在项目资料抽屉切换任务标签，并在项目动态中显示标签变更', async () => {
+    const labels = [
+      { id: 'l1', project_id: '7', name: '紧急跟进', task_count: 2 },
+      { id: 'l2', project_id: '7', name: '需回归', task_count: 0 },
+    ];
+    const listActivity = vi.fn(async () => ({
+      items: [
+        { id: 'a1', actor_id: '1', actor_username: 'admin', actor_name: '王管理', action: 'project.label_added', details: { label_id: 'l1', name: '紧急跟进' }, created_at: '2026-12-21T09:00:00Z' },
+        { id: 'a2', actor_id: '1', actor_username: 'admin', actor_name: '王管理', action: 'project.label_updated', details: { label_id: 'l1', changes: { name: { from: '紧急跟进', to: '优先处理' } } }, created_at: '2026-12-21T09:05:00Z' },
+        { id: 'a3', actor_id: '1', actor_username: 'admin', actor_name: '王管理', action: 'project.label_removed', details: { label_id: 'l2', name: '需回归', task_count: 1 }, created_at: '2026-12-21T09:10:00Z' },
+      ], total: 3, page: 1, page_size: 20,
+    }));
+    const api = makeApi({
+      listProjects: vi.fn(async () => page([project])),
+      getProject: vi.fn(async () => ({ project, members: [adminMember, alice], repositories: [] })),
+      listLabels: vi.fn(async () => labels),
+      listActivity,
+    });
+    const interaction = userEvent.setup();
+    render(<Projects api={api} currentUserId="1" isSystemAdmin={false} onSessionExpired={vi.fn()} />);
+    await interaction.click(await screen.findByRole('button', { name: '查看项目：项目甲' }));
+    await interaction.click(screen.getByRole('button', { name: /^团队成员管理 2$/ }));
+    const drawer = screen.getByRole('dialog', { name: '团队成员管理' });
+    await interaction.click(within(drawer).getByRole('tab', { name: '任务标签' }));
+    expect(within(drawer).getByRole('heading', { name: /项目标签/ })).toBeTruthy();
+    expect(await within(drawer).findByText('紧急跟进')).toBeTruthy();
+    expect(within(drawer).getByText('2 项任务正在使用')).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '添加标签' })).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '编辑标签：紧急跟进' })).toBeTruthy();
+    await interaction.click(screen.getByText('查看变更记录'));
+    expect(await screen.findByText('添加了标签 紧急跟进')).toBeTruthy();
+    expect(screen.getByText('将标签 紧急跟进 重命名为 优先处理')).toBeTruthy();
+    expect(screen.getByText('删除了标签 需回归')).toBeTruthy();
+  });
+
+  it('在项目资料抽屉打开清单模板管理并加载可用模板', async () => {
+    const listedSystem = vi.fn(async () => [{ id: '9', scope: 'system' as const, project_id: null, title: '开发团队', version: 1, items: [{ id: '91', title: '明确需求', position: 0 }] }]);
+    const listedProject = vi.fn(async () => [{ id: '19', scope: 'project' as const, project_id: '7', title: '发布检查', version: 1, items: [{ id: '191', title: '通知值班人员', position: 0 }] }]);
+    const api = makeApi({ listProjects: vi.fn(async () => page([project])), listSystemChecklistTemplates: listedSystem, listProjectChecklistTemplates: listedProject });
+    const interaction = userEvent.setup();
+    render(<Projects api={api} currentUserId="1" isSystemAdmin={false} onSessionExpired={vi.fn()} />);
+    await interaction.click(await screen.findByRole('button', { name: '查看项目：项目甲' }));
+    await interaction.click(screen.getByRole('button', { name: /^团队成员管理 2$/ }));
+    const drawer = screen.getByRole('dialog', { name: '团队成员管理' });
+    await interaction.click(within(drawer).getByRole('tab', { name: '清单模板' }));
+    expect(screen.getByRole('dialog', { name: '检查清单模板管理' })).toBeTruthy();
+    expect(await screen.findByText('开发团队')).toBeTruthy();
+    expect(screen.getByText('发布检查')).toBeTruthy();
+    expect(listedSystem).toHaveBeenCalledTimes(1);
+    expect(listedProject).toHaveBeenCalledWith('7');
+    expect(screen.getByRole('button', { name: '新建项目模板' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '复制到项目：开发团队' })).toBeTruthy();
   });
   it('项目列表遇到失效会话时通知应用退出登录状态', async () => {
     const expired = vi.fn();

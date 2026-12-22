@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiRequest, createAccountsApi, createProjectsApi, createTasksApi, parseDisableImpact, parseUserPage } from './api';
 
@@ -128,6 +128,62 @@ describe('项目 API 契约', () => {
     expect(activity.items[0]).toMatchObject({ action: 'project.updated', details: { changes: ['name'] } });
   });
 
+  it('读取和管理项目分类，并在删除前查询影响及发送确认参数', async () => {
+    const category = { id: 'c1', project_id: '7', name: '功能需求', task_count: 2, created_at: '2026-12-21T08:00:00Z', updated_at: '2026-12-21T08:00:00Z' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [category] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...category, id: 'c2', name: '缺陷问题', task_count: 0 }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...category, name: '产品需求' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ category_id: 'c1', name: '产品需求', task_count: 2 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createProjectsApi('https://example.com', 'secret-token');
+    expect(await api.listCategories('7')).toEqual([category]);
+    expect((await api.addCategory('7', { name: '缺陷问题' })).name).toBe('缺陷问题');
+    expect((await api.updateCategory('7', 'c1', { name: '产品需求' })).name).toBe('产品需求');
+    expect(await api.getCategoryDeleteImpact('7', 'c1')).toEqual({ category_id: 'c1', name: '产品需求', task_count: 2 });
+    await api.deleteCategory('7', 'c1');
+
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(call => [new URL(call[0]).pathname, new URL(call[0]).search, call[1].method])).toEqual([
+      ['/api/v1/projects/7/categories', '', 'GET'],
+      ['/api/v1/projects/7/categories', '', 'POST'],
+      ['/api/v1/projects/7/categories/c1', '', 'PATCH'],
+      ['/api/v1/projects/7/categories/c1/impact', '', 'GET'],
+      ['/api/v1/projects/7/categories/c1', '?confirmed=true', 'DELETE'],
+    ]);
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ name: '缺陷问题' });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ name: '产品需求' });
+  });
+
+  it('读取和管理项目标签，并在删除前查询影响及发送确认参数', async () => {
+    const label = { id: 'l1', project_id: '7', name: '紧急跟进', task_count: 2, created_at: '2026-12-21T08:00:00Z', updated_at: '2026-12-21T08:00:00Z' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [label] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...label, id: 'l2', name: '客户反馈', task_count: 0 }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...label, name: '优先处理' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ label_id: 'l1', name: '优先处理', task_count: 2 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createProjectsApi('https://example.com', 'secret-token');
+    expect(await api.listLabels('7')).toEqual([label]);
+    expect((await api.addLabel('7', { name: '客户反馈' })).name).toBe('客户反馈');
+    expect((await api.updateLabel('7', 'l1', { name: '优先处理' })).name).toBe('优先处理');
+    expect(await api.getLabelDeleteImpact('7', 'l1')).toEqual({ label_id: 'l1', name: '优先处理', task_count: 2 });
+    await api.deleteLabel('7', 'l1');
+
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(call => [new URL(call[0]).pathname, new URL(call[0]).search, call[1].method])).toEqual([
+      ['/api/v1/projects/7/labels', '', 'GET'],
+      ['/api/v1/projects/7/labels', '', 'POST'],
+      ['/api/v1/projects/7/labels/l1', '', 'PATCH'],
+      ['/api/v1/projects/7/labels/l1/impact', '', 'GET'],
+      ['/api/v1/projects/7/labels/l1', '?confirmed=true', 'DELETE'],
+    ]);
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ name: '客户反馈' });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ name: '优先处理' });
+  });
+
   it('项目管理员从项目专用接口搜索候选成员，创建时从系统账号中搜索', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ id: '50', username: 'carol', display_name: '赵六', active: true, is_system_admin: false }], total: 1, page: 1, page_size: 20 }), { status: 200 }))
@@ -175,6 +231,27 @@ describe('任务 API 契约', () => {
     expect(requestUrl.searchParams.get('page_size')).toBe('10');
   });
 
+  it('任务与个人待办提交分类、全部标签、未分类和无标签筛选', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [task], total: 1, page: 1, page_size: 20 }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createTasksApi('https://example.com', 'secret-token');
+    await api.listProjectTasks('7', { category_id: '12', label_ids: ['3', '4', '3'], sort: 'updated_desc', page: 1, pageSize: 20 });
+    let requestUrl = new URL(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
+    expect(requestUrl.searchParams.get('category_id')).toBe('12');
+    expect(requestUrl.searchParams.get('label_ids')).toBe('3,4');
+    expect(requestUrl.searchParams.get('uncategorized')).toBeNull();
+    expect(requestUrl.searchParams.get('unlabeled')).toBeNull();
+
+    await api.listMyTasks({ scope: 'created', uncategorized: true, unlabeled: true, page: 2, pageSize: 12 });
+    requestUrl = new URL(String((fetchMock.mock.calls[1] as unknown as [string])[0]));
+    expect(requestUrl.pathname).toBe('/api/v1/tasks');
+    expect(requestUrl.searchParams.get('scope')).toBe('created');
+    expect(requestUrl.searchParams.get('uncategorized')).toBe('true');
+    expect(requestUrl.searchParams.get('unlabeled')).toBe('true');
+    expect(requestUrl.searchParams.get('category_id')).toBeNull();
+    expect(requestUrl.searchParams.get('label_ids')).toBeNull();
+  });
+
   it('发送个人任务范围、版本化更新、分派与认领请求', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [task], total: 1, page: 1, page_size: 12 }), { status: 200 }))
@@ -210,6 +287,49 @@ describe('任务 API 契约', () => {
     expect(claimed.assignee?.id).toBe('1');
   });
 
+
+  it('读取项目分类并在任务创建、修改中提交分类或显式清除', async () => {
+    const category = { id: 'c1', name: '功能需求' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ ...category, project_id: '7', task_count: 1 }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...task, category }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...task, category: null, version: 6 }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createTasksApi('https://example.com', 'secret-token');
+    expect(await api.listTaskCategories?.('7')).toEqual([category]);
+    expect((await api.createTask('7', { title: '带分类任务', description: '', category_id: 'c1' })).category).toEqual(category);
+    expect((await api.updateTask('31', { version: 5, category_id: null })).category).toBeNull();
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(call => [new URL(call[0]).pathname, call[1].method])).toEqual([
+      ['/api/v1/projects/7/categories', 'GET'],
+      ['/api/v1/projects/7/tasks', 'POST'],
+      ['/api/v1/tasks/31', 'PATCH'],
+    ]);
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ title: '带分类任务', description: '', category_id: 'c1' });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ version: 5, category_id: null });
+  });
+
+  it('读取项目标签并在任务创建、修改中提交多个标签或显式清除', async () => {
+    const urgent = { id: 'l1', name: '紧急跟进' };
+    const regression = { id: 'l2', name: '需回归' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ ...urgent, project_id: '7', task_count: 1 }, regression] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...task, labels: [urgent, regression] }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...task, labels: [], version: 6 }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = createTasksApi('https://example.com', 'secret-token');
+    expect(await api.listTaskLabels?.('7')).toEqual([urgent, regression]);
+    expect((await api.createTask('7', { title: '带标签任务', description: '', label_ids: ['l1', 'l2'] })).labels).toEqual([urgent, regression]);
+    expect((await api.updateTask('31', { version: 5, label_ids: [] })).labels).toEqual([]);
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls.map(call => [new URL(call[0]).pathname, call[1].method])).toEqual([
+      ['/api/v1/projects/7/labels', 'GET'],
+      ['/api/v1/projects/7/tasks', 'POST'],
+      ['/api/v1/tasks/31', 'PATCH'],
+    ]);
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ title: '带标签任务', description: '', label_ids: ['l1', 'l2'] });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ version: 5, label_ids: [] });
+  });
 
   it('发送开始、提交、转派、验收、退回、取消、重开请求并携带版本与说明', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ...task, version: 6 }), { status: 200 }));

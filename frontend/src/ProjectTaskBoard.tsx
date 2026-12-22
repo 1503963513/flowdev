@@ -14,7 +14,9 @@ import {
   deadlineRelative, deadlineReminderHint, failureStatus, formatTaskDue, fromDateTimeLocal,
   taskDeadlineState, taskErrorText, taskPriorityClass, taskPriorityLabel, taskStatusLabels, toDateTimeLocal,
 } from './taskPresentation';
+import { summarizeTaskChecklists, taskChecklistsFrom } from './TaskChecklists';
 import { useCurrentTime } from './useCurrentTime';
+import { hasTaskTaxonomyFilter, taskTaxonomyQuery, type TaskTaxonomySelection } from './taskTaxonomy';
 import './task-board.css';
 
 const boardPageSize = 20;
@@ -23,6 +25,18 @@ export type BoardScrollSnapshot = {
   horizontal: number;
   page: number;
   columns: Record<string, number>;
+};
+
+type ChecklistSubmitPrompt = {
+  task: Task;
+  checklistCount: number;
+  totalItems: number;
+  completedItems: number;
+  unfinishedItems: number;
+};
+
+type DirectActionOptions = {
+  skipChecklistWarning?: boolean;
 };
 
 type ColumnState = {
@@ -44,6 +58,7 @@ type Props = {
   statusFilter: '' | 'all' | TaskStatus;
   priority: '' | TaskPriority;
   assigneeFilter: string;
+  taxonomy: TaskTaxonomySelection;
   sort: TaskSort;
   refreshKey: number;
   scrollSnapshot: { current: BoardScrollSnapshot | null };
@@ -109,6 +124,7 @@ function BoardCard({ task, now, busy, actionsOpen, onOpen, onOpenMenu, onDragSta
   return <article ref={setNodeRef} className={`board-card${isDragging ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}${overdue ? ' is-overdue' : ''}`} data-task-id={task.id} data-task-status={task.status}>
     <div className="board-card-top">
       <span className="task-number">{task.number}</span>
+      {task.category && <span className="task-category-chip">{task.category.name}</span>}
       {overdue && <span className="board-card-flag is-overdue"><CircleAlert size={11} aria-hidden="true" />已超期</span>}
       {dueSoon && <span className="board-card-flag is-due-soon"><Clock3 size={11} aria-hidden="true" />即将截止</span>}
       <div className="board-card-tools">
@@ -116,9 +132,11 @@ function BoardCard({ task, now, busy, actionsOpen, onOpen, onOpenMenu, onDragSta
         {actions.length > 0 && <button type="button" className="board-card-tool" aria-label={`任务 ${task.number} 快捷操作`} aria-haspopup="menu" aria-expanded={actionsOpen} disabled={busy} onClick={event => onOpenMenu(task, event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button>}
       </div>
     </div>
+    {task.parent && <span className="task-parent-chip board-card-parent" title={`父任务：${task.parent.number} ${task.parent.title}`}>父任务 {task.parent.number}</span>}
     <button type="button" className="board-card-open" aria-label={`打开任务 ${task.number}：${task.title}`} onClick={() => onOpen(task)} disabled={busy}>
       <strong>{task.title}</strong>
     </button>
+    {task.labels && task.labels.length > 0 && <div className="task-label-row board-card-labels" aria-label="任务标签">{task.labels.map(label => <span className="task-label-chip" key={label.id}>{label.name}</span>)}</div>}
     <div className={`board-card-due${overdue ? ' overdue' : dueSoon ? ' due-soon' : ''}`}>
       <CalendarClock size={12} aria-hidden="true" />
       <time dateTime={task.due_at ?? undefined}>{task.due_at ? formatTaskDue(task) : '未设置截止时间'}</time>
@@ -135,8 +153,9 @@ function BoardCard({ task, now, busy, actionsOpen, onOpen, onOpenMenu, onDragSta
 function BoardCardOverlay({ task, now }: { task: Task; now: number }) {
   const overdue = taskDeadlineState(task, now) === 'overdue';
   return <article className={`board-card board-drag-overlay${overdue ? ' is-overdue' : ''}`}>
-    <div className="board-card-top"><span className="task-number">{task.number}</span><GripVertical size={14} aria-hidden="true" /></div>
+    <div className="board-card-top"><span className="task-number">{task.number}</span>{task.parent && <span className="task-parent-chip">父任务 {task.parent.number}</span>}<GripVertical size={14} aria-hidden="true" /></div>
     <strong className="board-drag-title">{task.title}</strong>
+    {task.labels && task.labels.length > 0 && <div className="task-label-row" aria-label="任务标签">{task.labels.map(label => <span className="task-label-chip" key={label.id}>{label.name}</span>)}</div>}
     <footer className="board-card-footer">{task.assignee ? <span className="board-card-assignee"><span className="avatar avatar-small">{task.assignee.display_name.slice(0, 1).toUpperCase() || '?'}</span><span>{task.assignee.display_name}</span></span> : <span className="board-card-unassigned"><UserRound size={13} aria-hidden="true" />未分派</span>}<span className={`task-priority board-card-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span></footer>
   </article>;
 }
@@ -263,7 +282,7 @@ function BoardActionDialog({ mode, api, task, onClose, onSaved, onStale, onSessi
   </div></div>;
 }
 
-export default function ProjectTaskBoard({ api, projectId, projectArchived, query, statusFilter, priority, assigneeFilter, sort, refreshKey, scrollSnapshot, onOpenTask, onRefresh, onChanged, onNotice, onSessionExpired }: Props) {
+export default function ProjectTaskBoard({ api, projectId, projectArchived, query, statusFilter, priority, assigneeFilter, taxonomy, sort, refreshKey, scrollSnapshot, onOpenTask, onRefresh, onChanged, onNotice, onSessionExpired }: Props) {
   const now = useCurrentTime();
   const [columns, setColumns] = useState<Partial<Record<TaskStatus, ColumnState>>>({});
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -272,12 +291,13 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
   const [actionError, setActionError] = useState('');
   const [dialog, setDialog] = useState<{ task: Task; mode: BoardDialogMode } | null>(null);
   const [menu, setMenu] = useState<{ task: Task; top: number; left: number } | null>(null);
+  const [submitPrompt, setSubmitPrompt] = useState<ChecklistSubmitPrompt | null>(null);
   const generation = useRef(0);
   const boardScrollRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const restoredSnapshot = useRef(false);
   const visibleStatuses = useMemo(() => boardStatusesForFilter(statusFilter), [statusFilter]);
-  const filtersActive = Boolean(query || statusFilter || priority || assigneeFilter);
+  const filtersActive = Boolean(query || statusFilter || priority || assigneeFilter || hasTaskTaxonomyFilter(taxonomy));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -289,13 +309,14 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
       status,
       priority,
       sort: sort === 'default' ? 'due_asc' : sort,
+      ...taskTaxonomyQuery(taxonomy),
       page,
       pageSize: boardPageSize,
     };
     if (assigneeFilter === '__unassigned__') params.unassigned = true;
     else if (assigneeFilter) params.assignee_id = assigneeFilter;
     return params;
-  }, [assigneeFilter, priority, query, sort]);
+  }, [assigneeFilter, priority, query, sort, taxonomy]);
 
   const reportFailure = useCallback((failure: unknown, fallback: string): string => {
     if (failureStatus(failure) === 401) { onSessionExpired(); return ''; }
@@ -381,12 +402,30 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
     onOpenTask(task.id);
   }
 
-  async function runDirect(task: Task, action: BoardDirectAction) {
+  async function runDirect(task: Task, action: BoardDirectAction, options: DirectActionOptions = {}) {
     if (busyTaskId) return;
     setBusyTaskId(task.id);
     setActionError('');
     onNotice('');
     try {
+      if (action === 'submit' && !options.skipChecklistWarning) {
+        let summary: ReturnType<typeof summarizeTaskChecklists> | null = null;
+        try {
+          if (api.listTaskChecklists) {
+            summary = summarizeTaskChecklists(taskChecklistsFrom(await api.listTaskChecklists(task.id), task.id));
+          } else if (task.checklists !== undefined) {
+            summary = summarizeTaskChecklists(taskChecklistsFrom(task.checklists, task.id));
+          }
+        } catch (failure) {
+          if (failureStatus(failure) === 401) { onSessionExpired(); return; }
+          setActionError('无法检查清单状态，请重试提交验收。');
+          return;
+        }
+        if (summary && summary.unfinishedItems > 0) {
+          setSubmitPrompt({ task, ...summary });
+          return;
+        }
+      }
       if (action === 'start') await api.startTask(task.id, { version: task.version });
       else if (action === 'submit') await api.submitTask(task.id, { version: task.version });
       else await api.claimTask(task.id, { version: task.version });
@@ -399,6 +438,15 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
     } finally {
       setBusyTaskId('');
     }
+  }
+
+  function confirmChecklistSubmit() {
+    const pending = submitPrompt;
+    if (!pending || busyTaskId) return;
+    setSubmitPrompt(null);
+    setActionError('');
+    onNotice('');
+    void runDirect(pending.task, 'submit', { skipChecklistWarning: true });
   }
 
   function handleMenuAction(task: Task, action: BoardMenuAction) {
@@ -510,6 +558,12 @@ export default function ProjectTaskBoard({ api, projectId, projectArchived, quer
     <p id="board-keyboard-hint" className="board-hint">拖动卡片到其他列可更新状态；也可以使用卡片上的操作菜单。每次流转都会保留到任务历史，并沿用现有权限与提醒规则。</p>
     {projectArchived && <p className="board-archived-hint">归档项目仅供查看，卡片不能移动。</p>}
     {dialog && <BoardActionDialog key={`${dialog.mode}-${dialog.task.id}`} mode={dialog.mode} api={api} task={dialog.task} onClose={() => setDialog(null)} onSaved={handleSaved} onStale={handleStale} onSessionExpired={onSessionExpired} />}
+    {submitPrompt && <div className="dialog-backdrop"><div className="confirm-dialog task-checklist-submit-dialog" role="dialog" aria-modal="true" aria-labelledby="board-submit-checklist-warning-title" onKeyDown={event => { if (event.key === 'Escape' && !busyTaskId) { event.stopPropagation(); setSubmitPrompt(null); } }}>
+      <p className="eyebrow">提交验收</p><h4 id="board-submit-checklist-warning-title">仍有未完成检查项</h4>
+      <p className="task-checklist-submit-warning">任务 {submitPrompt.task.number} 还有 {submitPrompt.unfinishedItems} 项检查项未完成（共 {submitPrompt.totalItems} 项，已完成 {submitPrompt.completedItems} 项）。</p>
+      <p className="hint">未完成检查项不会阻止提交验收。继续后任务将进入待验收，验收人仍可查看清单完成情况。</p>
+      <div className="dialog-actions"><button type="button" className="secondary" disabled={Boolean(busyTaskId)} autoFocus onClick={() => setSubmitPrompt(null)}>返回检查</button><button type="button" disabled={Boolean(busyTaskId)} onClick={confirmChecklistSubmit}>仍然提交验收</button></div>
+    </div></div>}
     {menu && createPortal(<div ref={menuRef} className="board-action-menu" role="menu" aria-label={`任务 ${menu.task.number} 快捷操作`} style={{ top: menu.top, left: menu.left }}>
       <div className="board-action-menu-title"><span>{menu.task.number}</span><strong>{menu.task.title}</strong></div>
       {boardMenuActions(menu.task).map(action => {

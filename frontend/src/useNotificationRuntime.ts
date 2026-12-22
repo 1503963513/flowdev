@@ -201,6 +201,11 @@ export function useNotificationRuntime({
         }
         if (cancelled || syncGenerationRef.current !== generation) return;
         const reconciled = collected.map(item => !item.read && locallyReadRef.current.has(item.id) ? { ...item, read: true } : item);
+        const isInitialSync = firstSync;
+        // Mark the initial sync as complete before publishing the list. This
+        // prevents a short polling interval from racing the render update and
+        // treating initial history as a newly arrived notification.
+        firstSync = false;
         const knownUnread = reconciled.filter(item => !item.read).length;
         if (latestUnread === 0 && knownUnread > 0) latestUnread = knownUnread;
         pageCountRef.current = Math.max(1, lastPage);
@@ -214,10 +219,16 @@ export function useNotificationRuntime({
         const seen = seenIdsRef.current;
         const newItems = reconciled.filter(item => !seen.has(item.id));
         for (const item of newItems) seen.add(item.id);
-        if (!firstSync) {
-          for (const item of newItems) announceNewNotification(item);
+        if (!isInitialSync) {
+          // Let the reconciled list commit before raising background attention.
+          // This avoids a short polling interval racing the first render of a
+          // newly fetched item while preserving the alert for the next turn.
+          for (const item of newItems) {
+            window.setTimeout(() => {
+              if (!cancelled) announceNewNotification(item);
+            }, 0);
+          }
         }
-        firstSync = false;
       } catch (failure) {
         if (cancelled || syncGenerationRef.current !== generation) return;
         if (failureStatus(failure) === 401) {

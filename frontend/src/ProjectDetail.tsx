@@ -4,6 +4,9 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ArrowLeft, ExternalLink, GitBranch, Users, X } from 'lucide-react';
 import { ApiError, ManagedUser, ProjectActivity, ProjectDetail, ProjectMember, ProjectRepository, ProjectRepositoryInput, ProjectsApi, TasksApi } from './api';
 import ProjectTasks from './ProjectTasks';
+import ProjectCategoriesPanel from './ProjectCategories';
+import ProjectLabelsPanel from './ProjectLabels';
+import ProjectChecklistTemplates from './ProjectChecklistTemplates';
 import ProjectUserPicker from './ProjectUserPicker';
 
 type Props = {
@@ -56,6 +59,19 @@ function activityDescription(entry: ProjectActivity): string {
     ? details.display_name
     : typeof details.username === 'string' ? details.username : '成员';
   const repositoryName = typeof details.name === 'string' && details.name ? details.name : '仓库';
+  const changes = details.changes && typeof details.changes === 'object' && !Array.isArray(details.changes) ? details.changes as Record<string, unknown> : {};
+  const nameChange = changes.name && typeof changes.name === 'object' && !Array.isArray(changes.name) ? changes.name as Record<string, unknown> : {};
+  const itemNaming = (fallback: string) => {
+    const currentName = typeof nameChange.to === 'string' && nameChange.to ? nameChange.to : typeof details.name === 'string' && details.name ? details.name : fallback;
+    const previousName = typeof details.name === 'string' && details.name ? details.name : typeof nameChange.from === 'string' ? nameChange.from : '';
+    return { currentName, previousName };
+  };
+  const categoryNaming = itemNaming('分类');
+  const categoryName = categoryNaming.currentName;
+  const categoryPreviousName = categoryNaming.previousName;
+  const labelNaming = itemNaming('标签');
+  const labelName = labelNaming.currentName;
+  const labelPreviousName = labelNaming.previousName;
   switch (entry.action) {
     case 'project.created': return '创建了项目';
     case 'project.updated': return '修改了项目资料';
@@ -67,6 +83,12 @@ function activityDescription(entry: ProjectActivity): string {
     case 'project.repository_added': return `添加了仓库 ${repositoryName}`;
     case 'project.repository_updated': return `修改了仓库 ${repositoryName} 的信息`;
     case 'project.repository_removed': return `移除了仓库 ${repositoryName}`;
+    case 'project.category_added': return `添加了分类 ${categoryName}`;
+    case 'project.category_updated': return `将分类 ${categoryPreviousName || '未命名'} 重命名为 ${categoryName}`;
+    case 'project.category_removed': return `删除了分类 ${categoryPreviousName || categoryName}`;
+    case 'project.label_added': return `添加了标签 ${labelName}`;
+    case 'project.label_updated': return `将标签 ${labelPreviousName || '未命名'} 重命名为 ${labelName}`;
+    case 'project.label_removed': return `删除了标签 ${labelPreviousName || labelName}`;
     default: return '更新了项目资料';
   }
 }
@@ -157,7 +179,7 @@ function AddMemberDialog({ api, projectId, existingIds, onClose, onAdded, onSess
 }
 
 export default function ProjectDetailView({ api, tasksApi, projectId, currentUserId, isSystemAdmin, onBack, onSessionExpired }: Props) {
-  const [managementPanel, setManagementPanel] = useState<'repositories' | 'members' | null>(null);
+  const [managementPanel, setManagementPanel] = useState<'repositories' | 'members' | 'categories' | 'labels' | 'templates' | null>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const drawerTrigger = useRef<HTMLElement | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
@@ -185,11 +207,12 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
   const [confirmError, setConfirmError] = useState('');
   const nestedDialogWasOpen = useRef(false);
 
+  const managementOpen = managementPanel !== null;
   useEffect(() => {
-    if (!managementPanel) return;
+    if (!managementOpen) return;
     drawerRef.current?.querySelector<HTMLButtonElement>('.project-drawer-close')?.focus();
     return () => { drawerTrigger.current?.focus(); };
-  }, [managementPanel]);
+  }, [managementOpen]);
 
   useEffect(() => {
     const nestedOpen = Boolean(repoDialog || showAddMember || pending);
@@ -199,12 +222,13 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
     nestedDialogWasOpen.current = nestedOpen;
   }, [managementPanel, repoDialog, showAddMember, pending]);
 
-  function openManagement(panel: 'repositories' | 'members') {
+  function openManagement(panel: 'repositories' | 'members' | 'categories' | 'labels' | 'templates') {
     drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setManagementPanel(panel);
   }
 
   function drawerKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.target instanceof Element && event.target.closest('.dialog-backdrop')) return;
     if (event.key === 'Escape') { event.stopPropagation(); setManagementPanel(null); return; }
     if (event.key !== 'Tab') return;
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'));
@@ -389,11 +413,18 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
       </form>
     </section>}
 
-    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} onViewChange={setTaskView} />}
+    {tasksApi && <ProjectTasks api={tasksApi} projectId={projectId} projectArchived={project.archived} currentUserId={currentUserId} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} onViewChange={setTaskView} externalRefreshKey={refreshKey} />}
 
     {managementPanel && <div className="project-drawer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setManagementPanel(null); }}>
-      <div ref={drawerRef} className="project-management-drawer" role="dialog" aria-modal="true" aria-label={managementPanel === 'repositories' ? 'Git 仓库管理' : '团队成员管理'} aria-hidden={Boolean(repoDialog || showAddMember || pending) || undefined} inert={Boolean(repoDialog || showAddMember || pending) || undefined} onKeyDown={drawerKeyDown}>
-        <div className="project-drawer-top"><div><p className="eyebrow">{project.name}</p><h3>{managementPanel === 'repositories' ? 'Git 仓库' : '团队成员'}</h3><p className="hint">{managementPanel === 'repositories' ? '管理与项目关联的代码仓库' : '查看项目成员及其角色'}</p></div><button type="button" className="secondary compact project-drawer-close" aria-label="关闭管理面板" onClick={() => setManagementPanel(null)}><X size={16} aria-hidden="true" /></button></div>
+      <div ref={drawerRef} className="project-management-drawer" role="dialog" aria-modal="true" aria-label={managementPanel === 'repositories' ? 'Git 仓库管理' : managementPanel === 'members' ? '团队成员管理' : managementPanel === 'categories' ? '项目分类管理' : managementPanel === 'labels' ? '项目标签管理' : '检查清单模板管理'} aria-hidden={Boolean(repoDialog || showAddMember || pending) || undefined} inert={Boolean(repoDialog || showAddMember || pending) || undefined} onKeyDown={drawerKeyDown}>
+        <div className="project-drawer-top"><div><p className="eyebrow">{project.name}</p><h3>{managementPanel === 'repositories' ? 'Git 仓库' : managementPanel === 'members' ? '团队成员' : managementPanel === 'categories' ? '任务分类' : managementPanel === 'labels' ? '任务标签' : '检查清单模板'}</h3><p className="hint">{managementPanel === 'repositories' ? '管理与项目关联的代码仓库' : managementPanel === 'members' ? '查看项目成员及其角色' : managementPanel === 'categories' ? (canEditArchivedContent ? '维护任务可选用的分类，删除前会显示影响范围' : '查看项目任务可选用的分类') : managementPanel === 'labels' ? (canEditArchivedContent ? '维护任务可多选的标签，删除前会显示影响范围' : '查看项目任务可选用的标签') : (canEditArchivedContent ? '维护项目检查清单模板，也可从系统模板复制后调整' : '查看项目与系统模板，应用到任务时生成独立清单')}</p></div><button type="button" className="secondary compact project-drawer-close" aria-label="关闭管理面板" onClick={() => setManagementPanel(null)}><X size={16} aria-hidden="true" /></button></div>
+        <div className="project-drawer-tabs" role="tablist" aria-label="项目资料管理">
+          <button type="button" role="tab" aria-selected={managementPanel === 'repositories'} className={managementPanel === 'repositories' ? 'active' : ''} onClick={() => setManagementPanel('repositories')}>Git 仓库</button>
+          <button type="button" role="tab" aria-selected={managementPanel === 'members'} className={managementPanel === 'members' ? 'active' : ''} onClick={() => setManagementPanel('members')}>团队成员</button>
+          <button type="button" role="tab" aria-selected={managementPanel === 'categories'} className={managementPanel === 'categories' ? 'active' : ''} onClick={() => setManagementPanel('categories')}>任务分类</button>
+          <button type="button" role="tab" aria-selected={managementPanel === 'labels'} className={managementPanel === 'labels' ? 'active' : ''} onClick={() => setManagementPanel('labels')}>任务标签</button>
+          <button type="button" role="tab" aria-selected={managementPanel === 'templates'} className={managementPanel === 'templates' ? 'active' : ''} onClick={() => setManagementPanel('templates')}>清单模板</button>
+        </div>
       {managementPanel === 'repositories' && <section className="panel project-repositories-panel" aria-labelledby="repositories-title">
         <div className="panel-heading"><div><p className="eyebrow">Git 仓库</p><h4 id="repositories-title">代码仓库 <span className="count-pill">{repositories.length}</span></h4></div>{canEditArchivedContent && <button type="button" className="secondary compact" onClick={() => setRepoDialog({})}>添加仓库</button>}</div>
         {repositories.length === 0 ? <div className="empty compact-empty">{canManage ? '还没有关联仓库。添加仓库后，成员可直接打开代码地址。' : '项目还没有关联代码仓库。'}</div>
@@ -421,6 +452,9 @@ export default function ProjectDetailView({ api, tasksApi, projectId, currentUse
             </tr>;
           })}</tbody></table></div>}
       </section>}
+      {managementPanel === 'categories' && <ProjectCategoriesPanel api={api} projectId={projectId} canManage={canManage} archived={project.archived} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} />}
+      {managementPanel === 'labels' && <ProjectLabelsPanel api={api} projectId={projectId} canManage={canManage} archived={project.archived} onSessionExpired={onSessionExpired} onChanged={() => setRefreshKey(value => value + 1)} />}
+      {managementPanel === 'templates' && <ProjectChecklistTemplates api={api} projectId={projectId} canManage={canManage} archived={project.archived} isSystemAdmin={isSystemAdmin} onSessionExpired={onSessionExpired} />}
       </div>
     </div>}
 

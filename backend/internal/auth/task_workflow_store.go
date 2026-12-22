@@ -197,6 +197,13 @@ func (s *Postgres) SubmitTask(ctx context.Context, actorID, taskID string, input
 	if task.Status != taskStatusInProgress {
 		return Task{}, ErrInvalidTaskTransition
 	}
+	unfinishedSubtasks, err := unfinishedSubtaskCountTx(ctx, tx, task.ID)
+	if err != nil {
+		return Task{}, err
+	}
+	if unfinishedSubtasks > 0 {
+		return Task{}, ErrParentHasUnfinishedSubtasks
+	}
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status='pending_acceptance',version=version+1,updated_at=now() WHERE id=$1::bigint AND version=$2`, taskID, task.Version)
 	if err != nil {
 		return Task{}, err
@@ -206,7 +213,13 @@ func (s *Postgres) SubmitTask(ctx context.Context, actorID, taskID string, input
 	} else if affected != 1 {
 		return Task{}, ErrTaskConflict
 	}
-	return s.finishTaskActionTx(ctx, tx, actor, taskID, "task.submitted", map[string]any{"from": taskStatusInProgress, "to": taskStatusPendingAcceptance})
+	unfinishedChecklistItems := 0
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM task_checklist_items i JOIN task_checklists c ON c.id=i.checklist_id WHERE c.task_id=$1::bigint AND NOT i.completed`, taskID).Scan(&unfinishedChecklistItems); err != nil {
+		return Task{}, err
+	}
+	return s.finishTaskActionTx(ctx, tx, actor, taskID, "task.submitted", map[string]any{
+		"from": taskStatusInProgress, "to": taskStatusPendingAcceptance, "unfinished_checklist_items": unfinishedChecklistItems,
+	})
 }
 
 func (s *Postgres) TransferTask(ctx context.Context, actorID, taskID string, input TransferTaskInput) (Task, error) {
@@ -395,6 +408,13 @@ func (s *Postgres) CancelTask(ctx context.Context, actorID, taskID string, input
 	if task.Status != taskStatusPending && task.Status != taskStatusInProgress && task.Status != taskStatusPendingAcceptance {
 		return Task{}, ErrInvalidTaskTransition
 	}
+	unfinishedSubtasks, err := unfinishedSubtaskCountTx(ctx, tx, task.ID)
+	if err != nil {
+		return Task{}, err
+	}
+	if unfinishedSubtasks > 0 {
+		return Task{}, ErrParentHasUnfinishedSubtasks
+	}
 	note, message := normalizeTaskTextNote(input.Note, false, "取消说明")
 	if message != "" {
 		return Task{}, projectValidation("note", message)
@@ -439,6 +459,9 @@ func (s *Postgres) ReopenTask(ctx context.Context, actorID, taskID string, input
 	}
 	if task.Status != taskStatusCompleted && task.Status != taskStatusCancelled {
 		return Task{}, ErrInvalidTaskTransition
+	}
+	if parentLocksSubtaskReopen(task) {
+		return Task{}, ErrParentLocksSubtaskReopen
 	}
 	note, message := normalizeTaskTextNote(input.Note, false, "重开说明")
 	if message != "" {

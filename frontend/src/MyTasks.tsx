@@ -1,11 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { MyTaskListParams, MyTaskScope, Task, TaskPriority, TaskSort, TaskStatus, TasksApi } from './api';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MyTaskListParams, MyTaskScope, ProjectsApi, Task, TaskPriority, TaskSort, TaskStatus, TasksApi } from './api';
 import TaskDetailView from './TaskDetail';
 import TaskTable from './TaskTable';
 import { failureStatus, taskErrorText, taskPriorityOptions, taskSortOptions } from './taskPresentation';
+import TaskTaxonomyFilters from './TaskTaxonomyFilters';
+import { hasTaskTaxonomyFilter, mergeTaxonomyOptions, taskTaxonomyQuery, type TaskTaxonomySelection } from './taskTaxonomy';
+import { discoveredTaxonomyOptions, useMyTaskTaxonomyOptions } from './useTaskTaxonomyOptions';
 
 type Props = {
   api: TasksApi;
+  projectsApi?: ProjectsApi;
   currentUserId: string;
   onSessionExpired: () => void;
 };
@@ -33,7 +37,7 @@ const createdStatusOptions: Array<{ value: '' | TaskStatus; label: string }> = [
   { value: 'cancelled', label: '已取消' },
 ];
 
-export default function MyTasks({ api, currentUserId, onSessionExpired }: Props) {
+export default function MyTasks({ api, projectsApi, currentUserId, onSessionExpired }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scope, setScope] = useState<MyTaskScope>('todo');
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -44,11 +48,17 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
   const [status, setStatus] = useState<'' | TaskStatus>('');
   const [priority, setPriority] = useState<'' | TaskPriority>('');
   const [sort, setSort] = useState<TaskSort>('default');
+  const [taxonomy, setTaxonomy] = useState<TaskTaxonomySelection>({ category: '', labelIds: [], unlabeled: false });
+  const [taxonomyLabelsOpened, setTaxonomyLabelsOpened] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [claimingId, setClaimingId] = useState('');
+  const taxonomyOptions = useMyTaskTaxonomyOptions(api, projectsApi, refreshKey, onSessionExpired, taxonomyLabelsOpened);
+  const discoveredOptions = useMemo(() => discoveredTaxonomyOptions(tasks), [tasks]);
+  const categoryOptions = useMemo(() => mergeTaxonomyOptions(taxonomyOptions.categories, discoveredOptions.categories), [taxonomyOptions.categories, discoveredOptions.categories]);
+  const labelOptions = useMemo(() => mergeTaxonomyOptions(taxonomyOptions.labels, discoveredOptions.labels), [taxonomyOptions.labels, discoveredOptions.labels]);
 
   const reload = useCallback(() => {
     setNotice('');
@@ -67,7 +77,7 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
     if (selectedId) return;
     let active = true;
     setLoading(true);
-    const params: MyTaskListParams = { scope, query, status, priority, sort, page, pageSize };
+    const params: MyTaskListParams = { scope, query, status, priority, sort, page, pageSize, ...taskTaxonomyQuery(taxonomy) };
     api.listMyTasks(params).then(result => {
       if (!active) return;
       setTasks(result.items);
@@ -80,7 +90,7 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
       setError(taskErrorText(failure, '无法加载个人任务。'));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [api, scope, query, status, priority, sort, page, refreshKey, selectedId, onSessionExpired]);
+  }, [api, scope, query, status, priority, sort, taxonomy, page, refreshKey, selectedId, onSessionExpired]);
 
   async function claimFromList(task: Task) {
     setClaimingId(task.id);
@@ -105,7 +115,7 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
 
   const activeTab = tabs.find(tab => tab.value === scope) ?? tabs[0];
   const statusOptions = scope === 'todo' ? todoStatusOptions : createdStatusOptions;
-  const filtersActive = Boolean(query || queryInput.trim() || status || priority || sort !== 'default');
+  const filtersActive = Boolean(query || queryInput.trim() || status || priority || sort !== 'default' || hasTaskTaxonomyFilter(taxonomy));
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const emptyText = filtersActive
     ? '没有符合筛选条件的任务，请调整筛选条件或搜索词。'
@@ -117,6 +127,7 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
     setQuery('');
     setStatus('');
     setPriority('');
+    setTaxonomy({ category: '', labelIds: [], unlabeled: false });
     setSort('default');
     setPage(1);
   }
@@ -137,9 +148,11 @@ export default function MyTasks({ api, currentUserId, onSessionExpired }: Props)
         <label className="search-label task-search"><span className="visually-hidden">搜索任务标题或编号</span><input type="search" value={queryInput} placeholder="搜索任务标题或编号" onChange={event => setQueryInput(event.target.value)} /></label>
         {scope !== 'review' && <label className="filter-label"><span className="visually-hidden">按任务状态筛选</span><select aria-label="按任务状态筛选" value={status} onChange={event => { setStatus(event.target.value as '' | TaskStatus); setPage(1); }}>{statusOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>}
         <label className="filter-label"><span className="visually-hidden">按优先级筛选</span><select aria-label="按优先级筛选" value={priority} onChange={event => { setPriority(event.target.value as '' | TaskPriority); setPage(1); }}>{taskPriorityOptions.map(option => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select></label>
+        <TaskTaxonomyFilters categories={categoryOptions} labels={labelOptions} selection={taxonomy} loading={taxonomyOptions.loading} onOpenOptions={() => setTaxonomyLabelsOpened(true)} onChange={next => { setTaxonomy(next); setPage(1); }} />
         <label className="filter-label"><span className="visually-hidden">任务排序</span><select aria-label="任务排序" value={sort} onChange={event => { setSort(event.target.value as TaskSort); setPage(1); }}>{taskSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         {filtersActive && <button type="button" className="link-button task-clear-filters" onClick={clearFilters}>清除筛选</button>}
       </div>
+      {taxonomyOptions.error && <p className="hint task-filter-hint task-taxonomy-message" role="status">分类与标签筛选选项未完整加载：{taxonomyOptions.error}<button type="button" className="link-button" onClick={taxonomyOptions.retry}>重试</button></p>}
       <div className={`task-list-wrap${loading ? ' is-refreshing' : ''}`} aria-busy={loading}>
         {loading && tasks.length === 0 ? <div className="empty compact-empty">正在加载任务列表…</div> : <TaskTable tasks={tasks} showProject onOpen={task => setSelectedId(task.id)} onClaim={task => void claimFromList(task)} claimingId={claimingId} emptyMessage={emptyText} />}
       </div>

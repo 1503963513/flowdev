@@ -19,6 +19,7 @@ export function notificationKindMeta(kind: string): KindMeta {
   if (value === 'task.due' || value.includes('deadline')) return { label: '到期提醒', icon: Clock3, tone: 'danger' };
   if (value.includes('due')) return { label: '截止提醒', icon: Clock3, tone: 'warning' };
   if (value === 'task.member_removed') return { label: '成员离开后的任务处理', icon: UserMinus, tone: 'warning' };
+  if (value === 'task.unassigned') return { label: '负责人已清除', icon: UserMinus, tone: 'warning' };
   if (value.includes('transfer')) return { label: '任务转派', icon: ArrowLeftRight, tone: 'info' };
   if (value.includes('claim')) return { label: '任务认领', icon: CircleCheck, tone: 'info' };
   if (value.includes('reject') || value.includes('return')) return { label: '任务退回', icon: Undo2, tone: 'warning' };

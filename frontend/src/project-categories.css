@@ -1,0 +1,53 @@
+/* Project task categories */
+.project-drawer-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; margin: 0; padding: 9px 24px 0; border-bottom: 1px solid #edf0f4; }
+.project-drawer-tabs button { width: auto; min-width: 0; padding: 7px 11px 9px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: #77859a; font-size: 12.5px; font-weight: 600; line-height: 1.45; }
+.project-drawer-tabs button:hover { background: transparent; color: #365698; }
+.project-drawer-tabs button.active, .project-drawer-tabs button[aria-selected="true"] { border-bottom-color: #4e71cd; color: #2f54ad; }
+.project-drawer-tabs button:focus-visible { outline: 2px solid rgba(66, 104, 213, .5); outline-offset: 1px; border-radius: 4px 4px 0 0; }
+.project-categories-panel .panel-heading { align-items: center; gap: 12px; margin-bottom: 8px; }
+.project-categories-panel .panel-heading h4 { display: flex; align-items: center; gap: 4px; margin: 3px 0 0; }
+.project-categories-panel .category-add-button { display: inline-flex; align-items: center; gap: 5px; }
+.category-panel-hint { margin: 0 0 14px; line-height: 1.65; }
+.category-list { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.category-item { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 11px 12px; border: 1px solid #e8ecf2; border-radius: 10px; background: #fff; transition: border-color .14s ease, box-shadow .14s ease; }
+.category-item:hover { border-color: #d4deee; box-shadow: 0 2px 8px rgba(35, 57, 100, .04); }
+.category-icon { display: grid; place-items: center; flex: 0 0 auto; width: 31px; height: 31px; border-radius: 8px; background: #edf2ff; color: #4467c5; }
+.category-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.category-copy strong { overflow-wrap: anywhere; color: #2a3950; font-size: 13.5px; font-weight: 650; line-height: 1.5; }
+.category-copy small { color: #8b97a8; font-size: 11.5px; line-height: 1.5; }
+.category-actions { display: flex; align-items: center; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 5px 8px; }
+.category-actions button { display: inline-flex; align-items: center; gap: 4px; }
+.category-delete-button { padding: 5px 4px; font-size: 12px; }
+.category-notice { margin: 12px 0 0; }
+.category-readonly-hint { margin: 12px 0 0; }
+.category-dialog { width: min(100%, 460px); }
+.category-dialog h4, .category-delete-dialog h4 { margin-bottom: 10px; }
+.category-delete-dialog { width: min(100%, 480px); }
+.category-impact { margin: 12px 0; padding: 10px 12px; border: 1px solid #e4e9f1; border-radius: 9px; background: #f7f9fc; color: #4b5d76; font-size: 12.5px; line-height: 1.65; }
+.category-impact.warning { border-color: #f0dcb9; background: #fff9ef; color: #7c5927; }
+.category-impact-loading { margin: 12px 0; }
+.category-impact-error { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; margin: 12px 0; }
+.category-impact-error .error { flex: 1 1 220px; margin: 0; }
+.category-confirm-delete { background: #bd4753 !important; color: #fff !important; }
+.category-confirm-delete:hover:not(:disabled) { background: #a53b47 !important; }
+.category-confirm-delete:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .category-item { align-items: flex-start; flex-wrap: wrap; }
+  .category-copy { flex-basis: calc(100% - 46px); }
+  .category-actions { flex: 1 1 100%; justify-content: flex-start; padding-left: 42px; }
+}
+
+/* Task category selection and display */
+.task-category-field { display: grid; gap: 6px; }
+.task-category-hint { margin: 0; font-size: 12px; line-height: 1.55; }
+.task-category-error { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; color: #986439; }
+.task-category-error .link-button { padding: 0; color: #3e62bb; font-size: 12px; }
+.task-category-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 2px 7px; border: 1px solid #d9e3f7; border-radius: 5px; background: #f0f5ff; color: #46609a; font-size: 10.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.board-card-top .task-category-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-category-value { display: inline-flex; align-items: center; gap: 5px; color: #425d95; font-weight: 600; }
+.task-category-value svg { flex: 0 0 auto; color: #607db7; }
+.task-category-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.task-category-empty { color: #8b97a8; font-size: 12.5px; }
+@media (max-width: 760px) {
+  .project-drawer-tabs { padding-left: 18px; padding-right: 18px; }
+}

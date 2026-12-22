@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Task, TaskListParams, TaskPage, TasksApi, TaskUser } from './api';
+import { Task, TaskChecklist, TaskListParams, TaskPage, TasksApi, TaskUser } from './api';
 import ProjectTasks from './ProjectTasks';
 import { boardDropIntent, boardMenuActions, boardStatusesForFilter } from './taskBoardModel';
 
@@ -16,6 +16,16 @@ function makeTask(status: Task['status'], overrides: Partial<Task> = {}): Task {
     version: 5, overdue: false, can_edit: false, can_assign: false, can_claim: false, can_start: false,
     can_submit: false, can_transfer: false, can_accept: false, can_reject: false, can_cancel: false,
     can_reopen: false, images: [], created_at: '2026-12-17T08:00:00Z', updated_at: '2026-12-17T09:00:00Z', ...overrides,
+  };
+}
+
+function makeChecklist(items: Array<{ title: string; completed: boolean }>): TaskChecklist {
+  return {
+    id: 'checklist-1', task_id: 'task-in_progress', title: '发布检查', position: 1, version: 5,
+    items: items.map((item, index) => ({
+      id: `item-${index + 1}`, checklist_id: 'checklist-1', title: item.title, position: index + 1,
+      completed: item.completed, version: index + 1, operated_by: bob, operated_at: '2026-12-17T08:30:00Z',
+    })),
   };
 }
 
@@ -162,6 +172,81 @@ describe('项目任务看板', () => {
     await waitFor(() => expect(api.acceptTask).toHaveBeenCalledWith('r1', { note: '结果符合预期', version: 5 }));
     expect(await screen.findByText('任务 FD-000104 已验收通过。')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('看板菜单提交验收前读取最新清单并提示未完成项，允许返回检查或仍然提交', async () => {
+    const user = userEvent.setup();
+    const working = makeTask('in_progress', { id: 'work-1', number: 'FD-000109', title: '准备提交验收', can_submit: true });
+    const listTaskChecklists = vi.fn(async () => [makeChecklist([
+      { title: '自测通过', completed: true },
+      { title: '补充发布说明', completed: false },
+    ])]);
+    const submitTask = vi.fn(async () => ({ ...working, status: 'pending_acceptance' as const, can_submit: false, version: 6 }));
+    const api = makeApi({
+      listProjectTasks: vi.fn(async (_projectId: string, params: { status?: string } = {}) => params.status === 'in_progress' ? page([working]) : page([])),
+      listTaskChecklists, submitTask,
+    });
+    renderBoard(api);
+    await switchToBoard(user);
+    expect(await screen.findByText('准备提交验收')).toBeTruthy();
+
+    const openSubmit = async () => {
+      await user.click(screen.getByRole('button', { name: '任务 FD-000109 快捷操作' }));
+      await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '提交验收' }));
+    };
+
+    await openSubmit();
+    let dialog = await screen.findByRole('dialog', { name: '仍有未完成检查项' });
+    expect(within(dialog).getByText('任务 FD-000109 还有 1 项检查项未完成（共 2 项，已完成 1 项）。')).toBeTruthy();
+    expect(within(dialog).getByText(/未完成检查项不会阻止提交验收/)).toBeTruthy();
+    expect(listTaskChecklists).toHaveBeenCalledWith('work-1');
+    expect(submitTask).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: '返回检查' }));
+    expect(screen.queryByRole('dialog', { name: '仍有未完成检查项' })).toBeNull();
+    expect(submitTask).not.toHaveBeenCalled();
+
+    await openSubmit();
+    dialog = await screen.findByRole('dialog', { name: '仍有未完成检查项' });
+    await user.click(within(dialog).getByRole('button', { name: '仍然提交验收' }));
+    await waitFor(() => expect(submitTask).toHaveBeenCalledWith('work-1', { version: 5 }));
+    expect(await screen.findByText('任务 FD-000109 已提交验收，等待创建人或管理员确认。')).toBeTruthy();
+    expect(listTaskChecklists).toHaveBeenCalledTimes(2);
+  });
+
+  it('看板提交验收在清单全部完成时直接提交，读取失败时提示重试', async () => {
+    const user = userEvent.setup();
+    const working = makeTask('in_progress', { id: 'work-complete', number: 'FD-000110', title: '清单已全部完成', can_submit: true });
+    const submitTask = vi.fn(async () => ({ ...working, status: 'pending_acceptance' as const, can_submit: false, version: 6 }));
+    const listTaskChecklists = vi.fn(async () => [makeChecklist([
+      { title: '自测通过', completed: true },
+      { title: '更新文档', completed: true },
+    ])]);
+    const api = makeApi({
+      listProjectTasks: vi.fn(async (_projectId: string, params: { status?: string } = {}) => params.status === 'in_progress' ? page([working]) : page([])),
+      listTaskChecklists, submitTask,
+    });
+    renderBoard(api);
+    await switchToBoard(user);
+    await screen.findByText('清单已全部完成');
+    await user.click(screen.getByRole('button', { name: '任务 FD-000110 快捷操作' }));
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '提交验收' }));
+    await waitFor(() => expect(submitTask).toHaveBeenCalledWith('work-complete', { version: 5 }));
+    expect(screen.queryByRole('dialog', { name: '仍有未完成检查项' })).toBeNull();
+    cleanup();
+
+    const retrySubmit = vi.fn(async () => ({ ...working, status: 'pending_acceptance' as const, can_submit: false, version: 6 }));
+    renderBoard(makeApi({
+      listProjectTasks: vi.fn(async (_projectId: string, params: { status?: string } = {}) => params.status === 'in_progress' ? page([working]) : page([])),
+      listTaskChecklists: vi.fn(async () => { throw new Error('checklist read failed'); }), submitTask: retrySubmit,
+    }));
+    await switchToBoard(userEvent.setup());
+    await screen.findByText('清单已全部完成');
+    await user.click(screen.getByRole('button', { name: '任务 FD-000110 快捷操作' }));
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '提交验收' }));
+    await screen.findByText('无法检查清单状态，请重试提交验收。');
+    expect(retrySubmit).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: '仍有未完成检查项' })).toBeNull();
   });
 
   it('验收退回必须填写原因；重新打开可调整截止时间', async () => {

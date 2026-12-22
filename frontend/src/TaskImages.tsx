@@ -4,6 +4,8 @@ import { ImagePolicy, TaskImage, TasksApi } from './api';
 import { failureStatus, formatDateTime, taskErrorText } from './taskPresentation';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { registerScreenshotTarget } from './screenshotShortcut';
+import ImageAnnotationEditor from './ImageAnnotationEditor';
+import './task-images.css';
 
 export const DEFAULT_IMAGE_POLICY: ImagePolicy = {
   max_bytes: 20 * 1024 * 1024,
@@ -40,7 +42,7 @@ type DraftItem = {
   previewUrl: string;
   image?: TaskImage;
   existing: boolean;
-  status: 'uploading' | 'uploaded' | 'failed';
+  status: 'pending' | 'uploading' | 'uploaded' | 'failed';
   error?: string;
 };
 
@@ -214,6 +216,8 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
   sessionCallbackRef.current = onSessionExpired;
   const [pickerError, setPickerError] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [annotation, setAnnotation] = useState<{ key: string; file: File } | null>(null);
+  const [annotationLoadingKey, setAnnotationLoadingKey] = useState('');
 
   useEffect(() => {
     mountedRef.current = true;
@@ -232,10 +236,16 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
   }, [api]);
 
   const uploadItem = useCallback(async (key: string, file: File) => {
-    setItems(current => current.map(item => item.key === key ? { ...item, status: 'uploading', error: undefined } : item));
+    const target = itemsRef.current.find(item => item.key === key);
+    if (!target || (target.status !== 'pending' && target.status !== 'failed')) return;
+    itemsRef.current = itemsRef.current.map(item => item.key === key ? { ...item, status: 'uploading', error: undefined } : item);
+    setItems(itemsRef.current);
     try {
       const uploaded = await api.uploadTaskImage(projectId, file);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || !itemsRef.current.some(item => item.key === key)) {
+        void api.deleteTaskImage(uploaded.id).catch(() => undefined);
+        return;
+      }
       setItems(current => current.map(item => item.key === key ? {
         ...item,
         name: uploaded.original_name || item.name,
@@ -260,8 +270,8 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
 
   const effectiveLimit = Math.max(0, maxImages ?? (scope === 'comment' ? policy.max_per_comment : policy.max_per_task));
   const limitDescription = scope === 'comment' ? '每条评论' : '每个任务';
-  const addFiles = useCallback((incoming: File[]) => {
-    if (disabled || incoming.length === 0) return;
+  const addFiles = useCallback((incoming: File[]): string[] => {
+    if (disabled || incoming.length === 0) return [];
     const currentItems = itemsRef.current;
     const messages: string[] = [];
     const known = new Set(currentItems.flatMap(item => item.file ? [fileFingerprint(item.file)] : []));
@@ -302,29 +312,51 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
         file,
         previewUrl: createLocalPreview(file),
         existing: false,
-        status: 'uploading',
+        status: 'pending',
       });
     }
     if (hitBatchLimit) messages.push(`单次最多选择 ${policy.max_per_upload} 张图片，超出部分未添加。`);
     if (hitTaskLimit) messages.push(`${limitDescription}最多 ${effectiveLimit} 张图片，超出部分未添加。`);
     setPickerError(messages.join(' '));
-    if (nextItems.length === 0) return;
+    if (nextItems.length === 0) return [];
     const merged = [...currentItems, ...nextItems];
     itemsRef.current = merged;
     setItems(merged);
-    for (const item of nextItems) if (item.file) void uploadItem(item.key, item.file);
-  }, [disabled, effectiveLimit, limitDescription, policy, uploadItem]);
+    if (scope === 'comment') {
+      for (const item of nextItems) if (item.file) void uploadItem(item.key, item.file);
+    }
+    return nextItems.map(item => item.key);
+  }, [disabled, effectiveLimit, limitDescription, policy, scope, uploadItem]);
 
   useImperativeHandle(ref, () => ({ addFiles }), [addFiles]);
 
   useEffect(() => {
     if (disabled || !registerScreenshot) return undefined;
-    return registerScreenshotTarget(file => addFiles([file]));
-  }, [addFiles, disabled, registerScreenshot]);
+    return registerScreenshotTarget(file => {
+      const keys = addFiles([file]);
+      if (keys.length > 0) void uploadItem(keys[0], file);
+    });
+  }, [addFiles, disabled, registerScreenshot, uploadItem]);
+
+  const openAnnotation = useCallback(async (item: DraftItem) => {
+    if (disabled || annotationLoadingKey) return;
+    if (item.file) { setAnnotation({ key: item.key, file: item.file }); return; }
+    if (!item.image) return;
+    setPickerError('');
+    setAnnotationLoadingKey(item.key);
+    try {
+      const blob = await api.getTaskImageBlob(item.image.id);
+      setAnnotation({ key: item.key, file: new File([blob], item.name, { type: blob.type || 'image/png', lastModified: Date.now() }) });
+    } catch (failure) {
+      if (failureStatus(failure) === 401) sessionCallbackRef.current();
+      else setPickerError(taskErrorText(failure, '读取图片失败，请重试。'));
+    } finally { setAnnotationLoadingKey(''); }
+  }, [api, annotationLoadingKey, disabled]);
 
   const removeItem = useCallback((item: DraftItem) => {
     if (disabled) return;
-    setItems(current => current.filter(entry => entry.key !== item.key));
+    itemsRef.current = itemsRef.current.filter(entry => entry.key !== item.key);
+    setItems(itemsRef.current);
     if (!item.existing) revokeLocalPreview(item.previewUrl);
     if (!item.existing && item.image && item.status === 'uploaded') {
       void api.deleteTaskImage(item.image.id).catch(failure => {
@@ -337,7 +369,7 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
     const images = items.flatMap(item => item.status === 'uploaded' && item.image ? [item.image] : []);
     const uploadingCount = items.filter(item => item.status === 'uploading').length;
     const failedCount = items.filter(item => item.status === 'failed').length;
-    return { images, uploadingCount, failedCount, ready: uploadingCount === 0 && failedCount === 0 };
+    return { images, uploadingCount, failedCount, ready: uploadingCount === 0 && failedCount === 0 && !items.some(item => item.status === 'pending') };
   }, [items]);
 
   useEffect(() => { callbackRef.current?.(state); }, [state]);
@@ -358,13 +390,36 @@ export const TaskImageEditor = forwardRef<TaskImageEditorHandle, EditorProps>(fu
         <div className="image-draft-preview">
           {item.previewUrl ? <img src={item.previewUrl} alt={item.name} draggable={false} /> : item.image ? <AuthenticatedTaskImage api={api} image={item.image} alt={item.name} /> : <span className="image-loading">正在准备预览…</span>}
           <button type="button" className="image-remove-button" aria-label={`移除图片：${item.name}`} disabled={disabled} title="移除图片" onClick={() => removeItem(item)}><X size={13} aria-hidden="true" /></button>
+          {(item.file && item.status === 'pending' || item.existing && item.status === 'uploaded') && <button type="button" className="image-annotate-button" disabled={disabled || annotationLoadingKey === item.key} onClick={() => void openAnnotation(item)}>{annotationLoadingKey === item.key ? '读取中…' : '标注'}</button>}
           {item.status === 'uploading' && <span className="image-upload-badge">上传中…</span>}
           {item.status === 'failed' && <span className="image-upload-badge is-failed">上传失败</span>}
         </div>
-        <figcaption><span title={item.name}>{item.name}</span><small>{formatImageSize(item.size)}{item.existing ? ' · 已保存' : item.status === 'uploaded' ? ' · 已上传' : item.status === 'uploading' ? ' · 正在上传' : ' · 待重试'}</small></figcaption>
+        <figcaption><span title={item.name}>{item.name}</span><small>{formatImageSize(item.size)}{item.existing ? ' · 已保存' : item.status === 'uploaded' ? ' · 已上传' : item.status === 'uploading' ? ' · 正在上传' : item.status === 'pending' ? ' · 待处理' : ' · 待重试'}</small></figcaption>
+        {item.status === 'pending' && <button type="button" className="link-button" disabled={disabled} onClick={() => { if (item.file) void uploadItem(item.key, item.file); }}>上传原图</button>}
         {item.status === 'failed' && <div className="image-upload-error"><span role="status">{item.error || '上传失败，请重试或移除。'}</span><button type="button" className="link-button" aria-label={`重试上传：${item.name}`} disabled={disabled} onClick={() => { if (item.file) void uploadItem(item.key, item.file); }}>重试</button></div>}
       </figure>)}
     </div>}
+    {annotation && <ImageAnnotationEditor file={annotation.file} onCancel={() => setAnnotation(null)} onSave={(annotated, includeOriginal) => {
+      const source = itemsRef.current.find(item => item.key === annotation.key);
+      if (!source) { setAnnotation(null); return; }
+      if (annotated.size === 0 || annotated.size > policy.max_bytes) { setPickerError(`标注图为空或超过大小上限 ${formatImageSize(policy.max_bytes)}，请重试。`); setAnnotation(null); return; }
+      const needsAdditionalSlot = source.existing || includeOriginal;
+      if (needsAdditionalSlot && itemsRef.current.length >= effectiveLimit) {
+        setPickerError(source.existing
+          ? `图片数量已达上限 ${effectiveLimit}，请移除其他图片后再保存标注副本。`
+          : `图片数量已达上限 ${effectiveLimit}，请取消同时上传原图或移除其他图片。`);
+        setAnnotation(null);
+        return;
+      }
+      setPickerError('');
+      const next: DraftItem = { key: newKey(), name: annotated.name, size: annotated.size, file: annotated, previewUrl: createLocalPreview(annotated), existing: false, status: 'pending' };
+      const preserveSource = source.existing || includeOriginal;
+      const merged = preserveSource ? [...itemsRef.current, next] : itemsRef.current.map(item => item.key === source.key ? next : item);
+      if (!preserveSource) revokeLocalPreview(source.previewUrl);
+      itemsRef.current = merged; setItems(merged); setAnnotation(null);
+      if (!source.existing && includeOriginal && source.file) void uploadItem(source.key, source.file);
+      void uploadItem(next.key, annotated);
+    }} allowIncludeOriginal={!annotation || !itemsRef.current.find(item => item.key === annotation.key)?.existing} includeOriginalHint="原图仍会保留并对有权成员可见；本次仅新增标注副本。" />}
   </div>;
 });
 

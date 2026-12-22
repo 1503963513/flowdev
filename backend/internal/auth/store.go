@@ -135,7 +135,26 @@ func (s *Postgres) Initialize(ctx context.Context, username, password string) er
 		description TEXT NOT NULL DEFAULT '', archived BOOLEAN NOT NULL DEFAULT FALSE,
 		created_by BIGINT NOT NULL REFERENCES users(id),
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		ALTER TABLE projects ADD COLUMN IF NOT EXISTS categories_initialized BOOLEAN NOT NULL DEFAULT FALSE;
 		CREATE UNIQUE INDEX IF NOT EXISTS projects_name_ci_idx ON projects(lower(name));
+		CREATE TABLE IF NOT EXISTS project_categories (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		project_id BIGINT NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		CREATE UNIQUE INDEX IF NOT EXISTS project_categories_name_ci_idx ON project_categories(project_id,lower(name));
+		CREATE INDEX IF NOT EXISTS project_categories_project_idx ON project_categories(project_id,id);
+		INSERT INTO project_categories(project_id,name)
+		SELECT p.id,v.name FROM projects p CROSS JOIN (VALUES ('功能需求'),('缺陷问题'),('优化改进'),('其他')) AS v(name)
+		WHERE p.categories_initialized=FALSE
+		AND NOT EXISTS (SELECT 1 FROM project_categories c WHERE c.project_id=p.id AND lower(c.name)=lower(v.name))
+		ON CONFLICT DO NOTHING;
+		UPDATE projects SET categories_initialized=TRUE WHERE categories_initialized=FALSE;
+		CREATE TABLE IF NOT EXISTS project_labels (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		project_id BIGINT NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		CREATE UNIQUE INDEX IF NOT EXISTS project_labels_name_ci_idx ON project_labels(project_id,lower(name));
+		CREATE INDEX IF NOT EXISTS project_labels_project_idx ON project_labels(project_id,id);
 		CREATE TABLE IF NOT EXISTS project_members (
 		project_id BIGINT NOT NULL REFERENCES projects(id),
 		user_id BIGINT NOT NULL REFERENCES users(id),
@@ -170,11 +189,141 @@ func (s *Postgres) Initialize(ctx context.Context, username, password string) er
 		assignee_id BIGINT REFERENCES users(id),
 		version BIGINT NOT NULL DEFAULT 1,
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-		updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		category_id BIGINT REFERENCES project_categories(id),
+		parent_task_id BIGINT REFERENCES tasks(id));
+		ALTER TABLE tasks ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES project_categories(id);
+		ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id BIGINT REFERENCES tasks(id);
+		CREATE INDEX IF NOT EXISTS tasks_category_idx ON tasks(category_id) WHERE category_id IS NOT NULL;
+		CREATE INDEX IF NOT EXISTS tasks_parent_idx ON tasks(parent_task_id,created_at,id) WHERE parent_task_id IS NOT NULL;
+		CREATE TABLE IF NOT EXISTS task_relations (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		project_id BIGINT NOT NULL REFERENCES projects(id),
+		source_task_id BIGINT NOT NULL REFERENCES tasks(id),
+		target_task_id BIGINT NOT NULL REFERENCES tasks(id),
+		kind TEXT NOT NULL CHECK(kind IN ('related','blocked_by')),
+		created_by BIGINT NOT NULL REFERENCES users(id),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		CONSTRAINT task_relations_distinct_tasks CHECK(source_task_id<>target_task_id),
+		CONSTRAINT task_relations_related_order CHECK(kind<>'related' OR source_task_id<target_task_id),
+		CONSTRAINT task_relations_unique UNIQUE(source_task_id,target_task_id,kind));
+		CREATE INDEX IF NOT EXISTS task_relations_source_idx ON task_relations(source_task_id,id);
+		CREATE INDEX IF NOT EXISTS task_relations_target_idx ON task_relations(target_task_id,id);
+		CREATE OR REPLACE FUNCTION flowdev_validate_task_relation() RETURNS TRIGGER AS $flowdev_relation$
+		DECLARE source_project BIGINT; target_project BIGINT; source_parent BIGINT; target_parent BIGINT; has_cycle BOOLEAN;
+		BEGIN
+			IF NEW.source_task_id=NEW.target_task_id THEN
+				RAISE EXCEPTION 'task cannot relate to itself' USING ERRCODE='23514';
+			END IF;
+			SELECT project_id,parent_task_id INTO source_project,source_parent FROM tasks WHERE id=NEW.source_task_id;
+			IF NOT FOUND THEN RAISE EXCEPTION 'source task does not exist' USING ERRCODE='23503'; END IF;
+			SELECT project_id,parent_task_id INTO target_project,target_parent FROM tasks WHERE id=NEW.target_task_id;
+			IF NOT FOUND THEN RAISE EXCEPTION 'target task does not exist' USING ERRCODE='23503'; END IF;
+			IF source_project<>NEW.project_id OR target_project<>NEW.project_id THEN
+				RAISE EXCEPTION 'task relations must belong to one project' USING ERRCODE='23514';
+			END IF;
+			IF NEW.kind='related' AND NEW.source_task_id>NEW.target_task_id THEN
+				RAISE EXCEPTION 'ordinary relations use sorted task ids' USING ERRCODE='23514';
+			END IF;
+			IF NEW.kind='blocked_by' AND (source_parent=NEW.target_task_id OR target_parent=NEW.source_task_id) THEN
+				RAISE EXCEPTION 'parent and child tasks cannot block each other' USING ERRCODE='23514';
+			END IF;
+			IF NEW.kind='blocked_by' THEN
+				WITH RECURSIVE reachable(task_id) AS (
+					SELECT r.target_task_id FROM task_relations r WHERE r.project_id=NEW.project_id AND r.kind='blocked_by' AND r.source_task_id=NEW.target_task_id
+					UNION
+					SELECT r.target_task_id FROM task_relations r JOIN reachable v ON r.source_task_id=v.task_id WHERE r.project_id=NEW.project_id AND r.kind='blocked_by'
+				) SELECT EXISTS(SELECT 1 FROM reachable WHERE task_id=NEW.source_task_id) INTO has_cycle;
+				IF has_cycle THEN RAISE EXCEPTION 'task relations cannot form a dependency cycle' USING ERRCODE='23514'; END IF;
+			END IF;
+			RETURN NEW;
+		END;
+		$flowdev_relation$ LANGUAGE plpgsql;
+		DROP TRIGGER IF EXISTS flowdev_task_relation_guard ON task_relations;
+		CREATE TRIGGER flowdev_task_relation_guard BEFORE INSERT OR UPDATE ON task_relations
+		FOR EACH ROW EXECUTE FUNCTION flowdev_validate_task_relation();
+		CREATE OR REPLACE FUNCTION flowdev_validate_task_parent() RETURNS TRIGGER AS $flowdev_parent$
+		DECLARE parent_project BIGINT; parent_parent BIGINT;
+		BEGIN
+			IF TG_OP='UPDATE' AND NEW.project_id IS DISTINCT FROM OLD.project_id THEN
+				RAISE EXCEPTION 'task project is immutable' USING ERRCODE='23514';
+			END IF;
+			IF TG_OP='UPDATE' AND NEW.parent_task_id IS DISTINCT FROM OLD.parent_task_id THEN
+				RAISE EXCEPTION 'task parent is immutable' USING ERRCODE='23514';
+			END IF;
+			IF NEW.parent_task_id IS NULL THEN RETURN NEW; END IF;
+			IF NEW.parent_task_id=NEW.id THEN
+				RAISE EXCEPTION 'task cannot be its own parent' USING ERRCODE='23514';
+			END IF;
+			SELECT project_id,parent_task_id INTO parent_project,parent_parent FROM tasks WHERE id=NEW.parent_task_id;
+			IF NOT FOUND THEN
+				RAISE EXCEPTION 'parent task does not exist' USING ERRCODE='23503';
+			END IF;
+			IF parent_project<>NEW.project_id THEN
+				RAISE EXCEPTION 'parent and child must belong to the same project' USING ERRCODE='23514';
+			END IF;
+			IF parent_parent IS NOT NULL THEN
+				RAISE EXCEPTION 'only one subtask level is allowed' USING ERRCODE='23514';
+			END IF;
+			RETURN NEW;
+		END;
+		$flowdev_parent$ LANGUAGE plpgsql;
+		DROP TRIGGER IF EXISTS flowdev_task_parent_guard ON tasks;
+		CREATE TRIGGER flowdev_task_parent_guard BEFORE INSERT OR UPDATE OF parent_task_id,project_id ON tasks
+		FOR EACH ROW EXECUTE FUNCTION flowdev_validate_task_parent();
 		CREATE INDEX IF NOT EXISTS tasks_project_idx ON tasks(project_id,updated_at DESC,id DESC);
 		CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks(assignee_id,status);
 		CREATE INDEX IF NOT EXISTS tasks_creator_idx ON tasks(created_by,updated_at DESC,id DESC);
 		CREATE INDEX IF NOT EXISTS tasks_due_idx ON tasks(due_at) WHERE status NOT IN ('completed','cancelled');
+		CREATE TABLE IF NOT EXISTS task_labels (
+		task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+		label_id BIGINT NOT NULL REFERENCES project_labels(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY(task_id,label_id));
+		CREATE INDEX IF NOT EXISTS task_labels_label_idx ON task_labels(label_id,task_id);
+		CREATE TABLE IF NOT EXISTS task_checklists (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		position INTEGER NOT NULL DEFAULT 0 CHECK(position >= 0),
+		version BIGINT NOT NULL DEFAULT 1 CHECK(version > 0),
+		created_by BIGINT NOT NULL REFERENCES users(id),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		ALTER TABLE task_checklists ADD COLUMN IF NOT EXISTS position INTEGER NOT NULL DEFAULT 0;
+		CREATE INDEX IF NOT EXISTS task_checklists_task_idx ON task_checklists(task_id,position,created_at,id);
+		CREATE TABLE IF NOT EXISTS task_checklist_items (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		checklist_id BIGINT NOT NULL REFERENCES task_checklists(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		completed BOOLEAN NOT NULL DEFAULT FALSE,
+		version BIGINT NOT NULL DEFAULT 1 CHECK(version > 0),
+		position INTEGER NOT NULL DEFAULT 0 CHECK(position >= 0),
+		last_operator_id BIGINT NOT NULL REFERENCES users(id),
+		operated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		ALTER TABLE task_checklist_items ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
+		CREATE INDEX IF NOT EXISTS task_checklist_items_order_idx ON task_checklist_items(checklist_id,position,id);
+		CREATE TABLE IF NOT EXISTS checklist_templates (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		scope TEXT NOT NULL CHECK(scope IN ('system','project')),
+		project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		version BIGINT NOT NULL DEFAULT 1 CHECK(version > 0),
+		system_key TEXT UNIQUE,
+		created_by BIGINT NOT NULL REFERENCES users(id),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		deleted_at TIMESTAMPTZ,
+		CHECK((scope='system' AND project_id IS NULL) OR (scope='project' AND project_id IS NOT NULL)));
+		CREATE INDEX IF NOT EXISTS checklist_templates_system_idx ON checklist_templates(created_at,id) WHERE scope='system' AND deleted_at IS NULL;
+		CREATE INDEX IF NOT EXISTS checklist_templates_project_idx ON checklist_templates(project_id,created_at,id) WHERE scope='project' AND deleted_at IS NULL;
+		CREATE TABLE IF NOT EXISTS checklist_template_items (
+		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		template_id BIGINT NOT NULL REFERENCES checklist_templates(id) ON DELETE CASCADE,
+		title TEXT NOT NULL,
+		position INTEGER NOT NULL DEFAULT 0 CHECK(position >= 0));
+		CREATE INDEX IF NOT EXISTS checklist_template_items_order_idx ON checklist_template_items(template_id,position,id);
 		CREATE TABLE IF NOT EXISTS task_history (
 		id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 		task_id BIGINT NOT NULL REFERENCES tasks(id),
@@ -272,6 +421,9 @@ func (s *Postgres) Initialize(ctx context.Context, username, password string) er
 		if _, err = tx.ExecContext(ctx, `INSERT INTO users(username, display_name, password_hash, temporary_password_expires_at, is_system_admin) VALUES($1,$1,$2,now()+interval '7 days',TRUE)`, username, hash); err != nil {
 			return err
 		}
+	}
+	if err = seedChecklistTemplates(ctx, tx); err != nil {
+		return fmt.Errorf("seed checklist templates: %w", err)
 	}
 	return tx.Commit()
 }

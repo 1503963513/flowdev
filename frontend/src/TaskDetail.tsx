@@ -1,8 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Link2 } from 'lucide-react';
+﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, CornerUpLeft, Link2, Shapes, Tag, TriangleAlert } from 'lucide-react';
 import { Task, TaskPriority, TasksApi, TaskUser, UpdateTaskInput } from './api';
 import TaskHistory from './TaskHistory';
+import TaskSubtasks, { blockingSubtasks, emptySubtaskState, parentBlocksSubtaskReopen, type SubtaskState } from './TaskSubtasks';
 import TaskDiscussion from './TaskDiscussion';
+import TaskRelations from './TaskRelations';
+import TaskCategoryField from './TaskCategoryField';
+import TaskLabelField from './TaskLabelField';
+import TaskChecklists, { emptyTaskChecklistSummary, summarizeTaskChecklists, taskChecklistsFrom, TaskChecklistSubmitWarningDialog, type TaskChecklistSummary } from './TaskChecklists';
 import { clipboardImageFiles, TaskImageEditor, TaskImageGallery, type TaskImageDraftState, type TaskImageEditorHandle } from './TaskImages';
 import {
   assignmentReminderHint, deadlineRelative, deadlineReminderHint, failureStatus, formatDateTime, formatTaskDue, fromDateTimeLocal, taskDeadlineState, taskErrorText,
@@ -34,6 +39,8 @@ function EditTaskDialog({ api, task, onClose, onSaved, onSessionExpired }: {
   const [description, setDescription] = useState(task.description);
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [dueAt, setDueAt] = useState(toDateTimeLocal(task.due_at));
+  const [categoryId, setCategoryId] = useState(task.category?.id ?? '');
+  const [labelIds, setLabelIds] = useState<string[]>(() => (task.labels ?? []).map(label => label.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const initialImages = task.images ?? [];
@@ -59,6 +66,11 @@ function EditTaskDialog({ api, task, onClose, onSaved, onSessionExpired }: {
       if (parsedDue === undefined) { setError('请输入有效的截止时间。'); return; }
       input.due_at = parsedDue;
     }
+    const initialCategoryId = task.category?.id ?? '';
+    if (categoryId !== initialCategoryId) input.category_id = categoryId || null;
+    const initialLabelIds = (task.labels ?? []).map(label => label.id).sort();
+    const nextLabelIds = [...new Set(labelIds)].sort();
+    if (initialLabelIds.length !== nextLabelIds.length || nextLabelIds.some((id, index) => id !== initialLabelIds[index])) input.label_ids = [...labelIds];
     if (!imageState.ready) {
       setError(imageState.uploadingCount > 0 ? '图片还在上传，请等待全部上传成功后再保存任务。' : '有图片上传失败，请重试或移除后再保存任务。');
       return;
@@ -84,13 +96,15 @@ function EditTaskDialog({ api, task, onClose, onSaved, onSessionExpired }: {
       <label>任务标题<input required autoFocus maxLength={200} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} /></label>
       <label>任务描述<textarea rows={6} maxLength={10000} value={description} disabled={busy} onChange={event => setDescription(event.target.value)} placeholder="补充问题背景、复现步骤或期望结果。可直接粘贴微信截图或拖拽图片。" /></label>
       <TaskImageEditor ref={imageEditorRef} api={api} projectId={task.project_id} initialImages={initialImages} disabled={busy} onSessionExpired={onSessionExpired} onStateChange={setImageState} />
+      <TaskCategoryField api={api} projectId={task.project_id} value={categoryId} initialCategory={task.category} disabled={busy} onChange={setCategoryId} onSessionExpired={onSessionExpired} />
+      <TaskLabelField api={api} projectId={task.project_id} value={labelIds} initialLabels={task.labels ?? []} disabled={busy} onChange={setLabelIds} onSessionExpired={onSessionExpired} />
       <div className="task-form-grid">
         <label>优先级<select value={priority} disabled={busy} onChange={event => setPriority(event.target.value as TaskPriority)}><option value="low">低</option><option value="normal">普通</option><option value="high">高</option><option value="urgent">紧急</option></select></label>
         <label>截止时间<input type="datetime-local" value={dueAt} disabled={busy} onChange={event => setDueAt(event.target.value)} /></label>
       </div>
       <p className="hint">清空截止时间即可取消截止限制。保存时会检查任务是否已被其他人修改。</p>
       {reminderHint && <p className="hint deadline-reminder-hint">{reminderHint}</p>}
-      {!imageState.ready && <p className="hint task-form-warning" role="status">{imageState.uploadingCount > 0 ? `还有 ${imageState.uploadingCount} 张图片正在上传，全部成功后才能保存任务。` : `有 ${imageState.failedCount} 张图片上传失败，请重试或移除后再保存任务。`}</p>}
+      {!imageState.ready && <p className="hint task-form-warning" role="status">{imageState.uploadingCount > 0 ? `还有 ${imageState.uploadingCount} 张图片正在上传，全部成功后才能保存任务。` : imageState.failedCount === 0 ? '请先标注图片或选择上传原图。' : `有 ${imageState.failedCount} 张图片上传失败，请重试或移除后再保存任务。`}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose}>取消</button><button type="submit" disabled={busy || !imageState.ready}>{imageState.uploadingCount > 0 ? '图片上传中…' : imageState.failedCount > 0 ? '请处理失败图片' : busy ? '正在保存…' : '保存任务'}</button></div>
     </form>
@@ -240,12 +254,13 @@ const actionDialogCopy: Record<Exclude<WorkflowDialogKind, 'transfer'>, { eyebro
   },
 };
 
-function TaskActionDialog({ mode, api, task, onClose, onSaved, onSessionExpired }: {
+function TaskActionDialog({ mode, api, task, onClose, onSaved, onStale, onSessionExpired }: {
   mode: Exclude<WorkflowDialogKind, 'transfer'>;
   api: TasksApi;
   task: Task;
   onClose: () => void;
   onSaved: (task: Task, message: string) => void;
+  onStale?: (message: string) => void;
   onSessionExpired: () => void;
 }) {
   const copy = actionDialogCopy[mode];
@@ -289,7 +304,9 @@ function TaskActionDialog({ mode, api, task, onClose, onSaved, onSessionExpired 
       }
     } catch (failure) {
       if (failureStatus(failure) === 401) { onSessionExpired(); return; }
-      setError(taskErrorText(failure, `${copy.verb}失败，请重试。`));
+      const message = taskErrorText(failure, `${copy.verb}失败，请重试。`);
+      if (failureStatus(failure) === 409 && onStale) { onStale(message); return; }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -315,6 +332,8 @@ function TaskActionDialog({ mode, api, task, onClose, onSaved, onSessionExpired 
 export default function TaskDetailView({ api, taskId, currentUserId, onBack, onSessionExpired, onChanged, onLoaded, backLabel = '返回任务列表' }: Props) {
   const now = useCurrentTime();
   const [task, setTask] = useState<Task | null>(null);
+  const [relatedIds, setRelatedIds] = useState<string[]>([]);
+  const activeTaskId = relatedIds.length > 0 ? relatedIds[relatedIds.length - 1] : taskId;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -326,15 +345,54 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
   const [assigning, setAssigning] = useState(false);
   const [workflowDialog, setWorkflowDialog] = useState<WorkflowDialogKind | null>(null);
   const [discussionRevision, setDiscussionRevision] = useState(0);
+  const [activityRevision, setActivityRevision] = useState(0);
+  const [checklistSummary, setChecklistSummary] = useState<TaskChecklistSummary>(() => ({ ...emptyTaskChecklistSummary }));
+  const [submitPrompt, setSubmitPrompt] = useState(false);
+  const [subtaskState, setSubtaskState] = useState<SubtaskState>(emptySubtaskState);
+  const handleSubtaskState = useCallback((next: SubtaskState) => setSubtaskState(next), []);
+
+  function openRelatedTask(nextTaskId: string) {
+    if (nextTaskId === activeTaskId) return;
+    setEditing(false);
+    setAssigning(false);
+    setWorkflowDialog(null);
+    setSubmitPrompt(false);
+    setTask(null);
+    setLoading(true);
+    setRefreshing(false);
+    setLoadError('');
+    setNotice('');
+    setActionError('');
+    setActionBusy('');
+    setSubtaskState(emptySubtaskState);
+    setRelatedIds(current => [...current, nextTaskId]);
+  }
+
+  function goBack() {
+    if (relatedIds.length === 0) { onBack(); return; }
+    setEditing(false);
+    setAssigning(false);
+    setWorkflowDialog(null);
+    setSubmitPrompt(false);
+    setTask(null);
+    setLoading(true);
+    setRefreshing(false);
+    setLoadError('');
+    setNotice('');
+    setActionError('');
+    setActionBusy('');
+    setSubtaskState(emptySubtaskState);
+    setRelatedIds(current => current.slice(0, -1));
+  }
 
   useEffect(() => {
     let active = true;
     if (!task) setLoading(true); else setRefreshing(true);
-    api.getTask(taskId).then(result => {
+    api.getTask(activeTaskId).then(result => {
       if (!active) return;
       setTask(result);
       setLoadError('');
-      onLoaded?.(result);
+      if (activeTaskId === taskId) onLoaded?.(result);
     }).catch(failure => {
       if (!active) return;
       if (failureStatus(failure) === 401) { onSessionExpired(); return; }
@@ -346,7 +404,7 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
       setRefreshing(false);
     });
     return () => { active = false; };
-  }, [api, taskId, refreshKey, onSessionExpired, onLoaded]);
+  }, [api, activeTaskId, taskId, refreshKey, onSessionExpired, onLoaded]);
 
   function refresh() {
     setNotice('');
@@ -355,11 +413,20 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
     setRefreshKey(value => value + 1);
   }
 
+  function handleWorkflowStale(message: string) {
+    setWorkflowDialog(null);
+    setSubmitPrompt(false);
+    setNotice('');
+    setActionError(message);
+    setRefreshKey(value => value + 1);
+  }
+
   function handleUpdated(updated: Task, message: string) {
     setTask(updated);
     setEditing(false);
     setAssigning(false);
     setWorkflowDialog(null);
+    setSubmitPrompt(false);
     setNotice(message);
     setActionError('');
     onChanged?.();
@@ -388,6 +455,10 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
 
   async function runSimpleAction(action: 'start' | 'submit') {
     if (!task) return;
+    if (action === 'submit' && !task.parent && blockingSubtasks(subtaskState.items).length > 0) {
+      setActionError('仍有未结束的子任务，请先完成或取消这些子任务，再提交父任务验收。');
+      return;
+    }
     setActionBusy(action);
     setNotice('');
     setActionError('');
@@ -403,19 +474,44 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
         setLoadError(taskErrorText(failure, '任务不存在，或你已无权访问该项目。'));
         return;
       }
+      if (failureStatus(failure) === 409) setRefreshKey(value => value + 1);
       setActionError(taskErrorText(failure, action === 'start' ? '开始处理任务失败，请重试。' : '提交验收失败，请重试。'));
     } finally {
       setActionBusy('');
     }
   }
 
+  async function prepareSubmit() {
+    if (!task) return;
+    if (!task.parent && blockingSubtasks(subtaskState.items).length > 0) {
+      setActionError('仍有未结束的子任务，请先完成或取消这些子任务，再提交父任务验收。');
+      return;
+    }
+    setActionError('');
+    if (!api.listTaskChecklists) { if (checklistSummary.unfinishedItems > 0) setSubmitPrompt(true); else void runSimpleAction('submit'); return; }
+    setActionBusy('submit');
+    try {
+      const summary = summarizeTaskChecklists(taskChecklistsFrom(await api.listTaskChecklists(task.id), task.id));
+      if (summary.unfinishedItems > 0) {
+        setChecklistSummary({ ...summary, loaded: true, loading: false, error: '' });
+        setSubmitPrompt(true);
+      } else {
+        await runSimpleAction('submit');
+      }
+    } catch (failure) {
+      if (failureStatus(failure) === 401) onSessionExpired();
+      else setActionError('无法检查清单状态，请重试提交验收。');
+    } finally { setActionBusy(''); }
+  }
+
+  const effectiveBackLabel = relatedIds.length > 0 ? '返回上一个任务' : backLabel;
   if (loading && !task) return <section className="panel task-detail-shell task-focus task-focus-state">
-    <div className="task-focus-topline"><button type="button" className="link-button back-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />{backLabel}</button></div>
+    <div className="task-focus-topline"><button type="button" className="link-button back-button" onClick={goBack}><ArrowLeft size={14} aria-hidden="true" />{effectiveBackLabel}</button></div>
     <div className="empty">正在加载任务详情…</div>
   </section>;
   if (!task) return <section className="panel task-detail-shell task-focus task-focus-state">
-    <div className="task-focus-topline"><button type="button" className="link-button back-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />{backLabel}</button></div>
-    <div className="empty error-block"><p className="error" role="alert">{loadError || '任务不存在，或你已无权访问该项目。'}</p><div className="form-actions"><button type="button" className="secondary" onClick={onBack}>返回</button><button type="button" onClick={refresh}>重新加载</button></div></div>
+    <div className="task-focus-topline"><button type="button" className="link-button back-button" onClick={goBack}><ArrowLeft size={14} aria-hidden="true" />{effectiveBackLabel}</button></div>
+    <div className="empty error-block"><p className="error" role="alert">{loadError || '任务不存在，或你已无权访问该项目。'}</p><div className="form-actions"><button type="button" className="secondary" onClick={goBack}>返回</button><button type="button" onClick={refresh}>重新加载</button></div></div>
   </section>;
 
   const deadlineState = taskDeadlineState(task, now);
@@ -424,9 +520,15 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
   const relative = deadlineRelative(task.due_at, now);
   const statusText = taskStatusLabel(task);
   const assignee = task.assignee;
+  const supportsSubtasks = !task.parent && Boolean(api.listSubtasks || task.subtasks !== undefined);
+  const blockingChildren = blockingSubtasks(subtaskState.items);
+  const subtaskRestrictionPending = supportsSubtasks && !subtaskState.loaded && !subtaskState.error;
+  const submitBlocked = !task.parent && (blockingChildren.length > 0 || subtaskRestrictionPending);
+  const cancelBlocked = !task.parent && (blockingChildren.length > 0 || subtaskRestrictionPending);
+  const childReopenLocked = Boolean(task.parent && parentBlocksSubtaskReopen(task.parent) && (task.status === 'completed' || task.status === 'cancelled'));
   return <section className="panel task-detail-shell task-focus" aria-label="任务详情">
     <div className="task-focus-topline">
-      <button type="button" className="link-button back-button" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />{backLabel}</button>
+      <button type="button" className="link-button back-button" onClick={goBack}><ArrowLeft size={14} aria-hidden="true" />{effectiveBackLabel}</button>
       <div className="task-focus-top-actions">
         {refreshing && <span className="muted small-text">正在同步…</span>}
         <button type="button" className="secondary compact task-focus-copy" onClick={() => {
@@ -437,20 +539,21 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
 
     <header className="task-detail-heading task-focus-header">
       <div className="task-detail-title">
+        {task.parent && <button type="button" className="task-parent-link" onClick={() => openRelatedTask(task.parent!.id)} title={`打开父任务 ${task.parent.number} ${task.parent.title}`}><CornerUpLeft size={13} aria-hidden="true" /><span>父任务 {task.parent.number || '详情'} · {task.parent.title || '查看父任务'}</span></button>}
         <div className="task-number-line"><span className="task-number">{task.number}</span><span className={`task-status ${taskStatusClass(task)}`}>{statusText}</span><span className={`task-priority ${taskPriorityClass(task.priority)}`}>{taskPriorityLabel(task.priority)}</span>{dueSoon && <span className="badge badge-warning">即将截止</span>}{overdue && <span className="badge badge-danger">已超期</span>}{task.project_archived && <span className="badge badge-warning">项目已归档</span>}</div>
         <h3>{task.title}</h3>
       </div>
       <div className="task-detail-actions" aria-label="任务操作">
         {task.can_start && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => void runSimpleAction('start')}>{actionBusy === 'start' ? '正在开始…' : '开始处理'}</button>}
-        {task.can_submit && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => void runSimpleAction('submit')}>{actionBusy === 'submit' ? '正在提交…' : '提交验收'}</button>}
+        {task.can_submit && <button type="button" className="compact" disabled={Boolean(actionBusy) || checklistSummary.loading || submitBlocked} aria-describedby={submitBlocked ? 'subtask-action-restriction' : undefined} onClick={() => void prepareSubmit()}>{actionBusy === 'submit' ? '正在提交…' : '提交验收'}</button>}
         {task.can_accept && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('accept'); }}>验收通过</button>}
         {task.can_reject && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('reject'); }}>验收退回</button>}
         {task.can_edit && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setEditing(true); }}>编辑任务</button>}
         {task.can_assign && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setAssigning(true); }}>分派负责人</button>}
         {task.can_transfer && <button type="button" className="secondary compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('transfer'); }}>转派任务</button>}
         {task.can_claim && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => void claim()}>{actionBusy === 'claim' ? '正在认领…' : '认领任务'}</button>}
-        {task.can_reopen && <button type="button" className="compact" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('reopen'); }}>重新打开</button>}
-        {task.can_cancel && <button type="button" className="secondary compact task-cancel-button" disabled={Boolean(actionBusy)} onClick={() => { setActionError(''); setWorkflowDialog('cancel'); }}>取消任务</button>}
+        {task.can_reopen && <button type="button" className="compact" disabled={Boolean(actionBusy) || childReopenLocked} aria-describedby={childReopenLocked ? 'subtask-parent-reopen-lock' : undefined} onClick={() => { if (childReopenLocked) return; setActionError(''); setWorkflowDialog('reopen'); }}>重新打开</button>}
+        {task.can_cancel && <button type="button" className="secondary compact task-cancel-button" disabled={Boolean(actionBusy) || cancelBlocked} aria-describedby={cancelBlocked ? 'subtask-action-restriction' : undefined} onClick={() => { if (cancelBlocked) return; setActionError(''); setWorkflowDialog('cancel'); }}>取消任务</button>}
       </div>
     </header>
 
@@ -458,6 +561,7 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
     {task.project_archived && <p className="notice task-notice">项目已归档，任务、资料和讨论均为只读。</p>}
     {loadError && <div className="inline-error task-inline-error"><p className="error" role="alert">{loadError}</p><button type="button" className="secondary compact" onClick={refresh}>刷新任务</button></div>}
     {actionError && <div className="inline-error task-inline-error"><p className="error" role="alert">{actionError}</p><button type="button" className="secondary compact" onClick={refresh}>刷新任务</button></div>}
+    {childReopenLocked && task.parent && <p className="task-parent-lock" id="subtask-parent-reopen-lock" role="status"><TriangleAlert size={14} aria-hidden="true" /><span>父任务 {task.parent.number} 当前{task.parent.status === 'pending_acceptance' ? '待验收' : '已完成'}。请先退回或重新打开父任务，才能重新打开此子任务。</span></p>}
 
     <div className="task-focus-body">
       <div className="task-focus-primary">
@@ -466,6 +570,12 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
           <h4 id="task-description-title">任务描述</h4>
           <p className={`task-full-description${task.description ? '' : ' muted'}`}>{task.description || '暂无补充说明。'}</p>
         </article>
+
+        {supportsSubtasks && <TaskSubtasks api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onStateChange={handleSubtaskState} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} />}
+
+        {Boolean(api.listTaskRelations) && <TaskRelations key={task.id} api={api} task={task} projectArchived={task.project_archived} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onOpenTask={openRelatedTask} onChanged={() => { setRefreshKey(value => value + 1); setActivityRevision(value => value + 1); onChanged?.(); }} />}
+
+        <TaskChecklists api={api} task={task} currentUserId={currentUserId} refreshToken={`${task.version}:${refreshKey}`} onSessionExpired={onSessionExpired} onSummaryChange={setChecklistSummary} onChanged={() => { setActivityRevision(value => value + 1); onChanged?.(); }} />
 
         <TaskImageGallery api={api} images={task.images ?? []} onSessionExpired={onSessionExpired} />
 
@@ -477,6 +587,8 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
           <p className="eyebrow">任务属性</p>
           <dl className="task-meta-list">
             <div><dt>所属项目</dt><dd>{task.project_name}</dd></div>
+            <div><dt>分类</dt><dd>{task.category ? <span className="task-category-value"><Shapes size={13} aria-hidden="true" />{task.category.name}</span> : <span className="task-category-empty">未分类</span>}</dd></div>
+            <div><dt>标签</dt><dd>{task.labels && task.labels.length > 0 ? <span className="task-label-values" aria-label="任务标签">{task.labels.map(label => <span className="task-label-value" key={label.id}><Tag size={12} aria-hidden="true" />{label.name}</span>)}</span> : <span className="task-label-none">无标签</span>}</dd></div>
             <div><dt>负责人</dt><dd>{assignee ? <span className="task-person"><span className="avatar avatar-small">{assignee.display_name.slice(0, 1).toUpperCase() || '?'}</span><span><strong>{assignee.display_name}{assignee.id === currentUserId && <span className="self-tag">当前账号</span>}</strong><small>@{assignee.username}{!assignee.active ? ' · 账号已停用' : ''}</small></span></span> : <span className="unassigned-label">未分派</span>}</dd></div>
             <div><dt>创建人</dt><dd><span className="task-person"><span className="avatar avatar-small">{task.creator.display_name.slice(0, 1).toUpperCase() || '?'}</span><span><strong>{task.creator.display_name}{task.creator.id === currentUserId && <span className="self-tag">当前账号</span>}</strong><small>@{task.creator.username}</small></span></span></dd></div>
             <div><dt>截止时间</dt><dd className={`task-deadline-text${overdue ? ' task-overdue-text' : dueSoon ? ' task-due-soon-text' : ''}`}><time dateTime={task.due_at ?? undefined}>{formatTaskDue(task)}</time>{overdue && <small className="expiry">已超过截止时间{relative ? ` · ${relative.text}` : ''}</small>}{dueSoon && relative && <small className="expiry">即将截止 · {relative.text}，到期时还会提醒</small>}{deadlineState === 'scheduled' && relative && <small>{relative.text}</small>}{task.project_archived && deadlineState !== 'none' && deadlineState !== 'closed' && <small className="deadline-paused">项目已归档，截止提醒已暂停。</small>}</dd></div>
@@ -485,13 +597,14 @@ export default function TaskDetailView({ api, taskId, currentUserId, onBack, onS
           </dl>
         </aside>
 
-        <TaskHistory api={api} taskId={task.id} refreshToken={`${task.version}:${discussionRevision}:${refreshKey}`} onSessionExpired={onSessionExpired} />
+        <TaskHistory api={api} taskId={task.id} refreshToken={`${task.version}:${discussionRevision}:${activityRevision}:${refreshKey}`} onSessionExpired={onSessionExpired} />
       </div>
     </div>
 
     {editing && <EditTaskDialog api={api} task={task} onSessionExpired={onSessionExpired} onClose={() => setEditing(false)} onSaved={updated => handleUpdated(updated, '任务信息已更新。')} />}
     {assigning && <AssignTaskDialog api={api} task={task} onSessionExpired={onSessionExpired} onClose={() => setAssigning(false)} onSaved={updated => handleUpdated(updated, `已将任务分派给 ${updated.assignee?.display_name ?? '所选成员'}。`)} />}
     {workflowDialog === 'transfer' && <TransferTaskDialog api={api} task={task} onSessionExpired={onSessionExpired} onClose={() => setWorkflowDialog(null)} onSaved={handleUpdated} />}
-    {workflowDialog && workflowDialog !== 'transfer' && <TaskActionDialog mode={workflowDialog} api={api} task={task} onSessionExpired={onSessionExpired} onClose={() => setWorkflowDialog(null)} onSaved={handleUpdated} />}
+    {workflowDialog && workflowDialog !== 'transfer' && <TaskActionDialog mode={workflowDialog} api={api} task={task} onSessionExpired={onSessionExpired} onClose={() => setWorkflowDialog(null)} onSaved={handleUpdated} onStale={handleWorkflowStale} />}
+    {submitPrompt && <TaskChecklistSubmitWarningDialog summary={checklistSummary} busy={actionBusy === 'submit'} onBack={() => setSubmitPrompt(false)} onContinue={() => { setSubmitPrompt(false); void runSimpleAction('submit'); }} />}
   </section>;
 }

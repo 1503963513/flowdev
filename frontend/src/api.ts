@@ -1,4 +1,4 @@
-import type { AuditPage, ListAuditParams } from './AdminAudit';
+﻿import type { AuditPage, ListAuditParams } from './AdminAudit';
 
 export type UserRole = 'system_admin' | 'member';
 
@@ -95,6 +95,20 @@ function errorMessage(status: number, code: string | undefined, serverMessage: s
       return '项目已归档，当前只能查看，不能新增或修改内容。';
     case 'task_conflict':
       return '任务已被其他人修改，请刷新后重试。';
+    case 'subtask_conflict':
+      return '子任务已被其他人修改，请刷新后重试。';
+    case 'parent_has_unfinished_subtasks':
+      return '父任务仍有未完成或待验收的子任务，请先完成或取消这些子任务。';
+    case 'parent_not_accepting_subtasks':
+      return '仅待处理或进行中的顶层任务可以新建子任务，请先退回或重开父任务。';
+    case 'subtask_depth_exceeded':
+      return '子任务下不能继续创建子任务。';
+    case 'parent_locked_for_subtask_reopen':
+      return '父任务待验收或已完成，请先退回或重新打开父任务后再重开子任务。';
+    case 'checklist_conflict':
+      return '检查清单已被其他人更新，请刷新后重试。';
+    case 'checklist_template_conflict':
+      return '检查清单模板已被其他管理员修改，请刷新后重试。';
     case 'comment_conflict':
       return '评论已被其他人修改，请刷新后重试。';
     case 'comment_deleted':
@@ -368,6 +382,104 @@ export type Project = {
   updated_at: string;
 };
 
+export type TaskCategory = {
+  id: string;
+  name: string;
+};
+
+export type ProjectCategory = TaskCategory & {
+  project_id: string;
+  task_count: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ProjectCategoryDeleteImpact = {
+  category_id: string;
+  name: string;
+  task_count: number;
+};
+
+export type TaskLabel = {
+  id: string;
+  name: string;
+};
+
+export type TaskChecklistItem = {
+  id: string;
+  checklist_id: string;
+  title: string;
+  position: number;
+  completed: boolean;
+  /** Server revision of this item. Checklist mutations send the parent checklist's version. */
+  version: number;
+  /** Last member who checked or unchecked this item. */
+  operated_by: TaskUser | null;
+  /** Last operation time, including when an item was unchecked. */
+  operated_at: string | null;
+};
+
+export type TaskChecklist = {
+  id: string;
+  task_id: string;
+  title: string;
+  position: number;
+  version: number;
+  items: TaskChecklistItem[];
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type TaskChecklistInput = {
+  title: string;
+  version?: number;
+};
+
+export type ChecklistTemplateScope = 'system' | 'project';
+
+export type ChecklistTemplateItem = {
+  id?: string;
+  title: string;
+  position: number;
+};
+
+export type ChecklistTemplate = {
+  id: string;
+  scope: ChecklistTemplateScope;
+  project_id: string | null;
+  title: string;
+  version: number;
+  items: ChecklistTemplateItem[];
+  source_template_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ChecklistTemplateInput = {
+  title: string;
+  items: string[];
+  version?: number;
+};
+
+export type ChecklistTemplateApplyInput = {
+  template_id: string;
+  template_scope: ChecklistTemplateScope;
+  version: number;
+};
+
+export type ProjectLabel = TaskLabel & {
+  project_id: string;
+  task_count: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ProjectLabelDeleteImpact = {
+  label_id: string;
+  name: string;
+  task_count: number;
+};
+
 export type ProjectRepository = {
   id: string;
   project_id: string;
@@ -448,10 +560,98 @@ export type ProjectsApi = {
   addRepository: (projectId: string, input: ProjectRepositoryInput) => Promise<ProjectRepository>;
   updateRepository: (projectId: string, repositoryId: string, input: Partial<ProjectRepositoryInput>) => Promise<ProjectRepository>;
   deleteRepository: (projectId: string, repositoryId: string) => Promise<void>;
+  listCategories: (projectId: string) => Promise<ProjectCategory[]>;
+  addCategory: (projectId: string, input: { name: string }) => Promise<ProjectCategory>;
+  updateCategory: (projectId: string, categoryId: string, input: { name: string }) => Promise<ProjectCategory>;
+  getCategoryDeleteImpact: (projectId: string, categoryId: string) => Promise<ProjectCategoryDeleteImpact>;
+  deleteCategory: (projectId: string, categoryId: string) => Promise<void>;
+  listLabels: (projectId: string) => Promise<ProjectLabel[]>;
+  addLabel: (projectId: string, input: { name: string }) => Promise<ProjectLabel>;
+  updateLabel: (projectId: string, labelId: string, input: { name: string }) => Promise<ProjectLabel>;
+  getLabelDeleteImpact: (projectId: string, labelId: string) => Promise<ProjectLabelDeleteImpact>;
+  deleteLabel: (projectId: string, labelId: string) => Promise<void>;
+  listSystemChecklistTemplates: () => Promise<ChecklistTemplate[]>;
+  createSystemChecklistTemplate: (input: ChecklistTemplateInput) => Promise<ChecklistTemplate>;
+  updateSystemChecklistTemplate: (templateId: string, input: ChecklistTemplateInput) => Promise<ChecklistTemplate>;
+  deleteSystemChecklistTemplate: (templateId: string, version: number) => Promise<void>;
+  listProjectChecklistTemplates: (projectId: string) => Promise<ChecklistTemplate[]>;
+  createProjectChecklistTemplate: (projectId: string, input: ChecklistTemplateInput) => Promise<ChecklistTemplate>;
+  updateProjectChecklistTemplate: (projectId: string, templateId: string, input: ChecklistTemplateInput) => Promise<ChecklistTemplate>;
+  deleteProjectChecklistTemplate: (projectId: string, templateId: string, version: number) => Promise<void>;
+  copySystemChecklistTemplate: (projectId: string, templateId: string, version: number) => Promise<ChecklistTemplate>;
   listActivity: (projectId: string, params?: { page?: number; pageSize?: number }) => Promise<ProjectActivityPage>;
   searchUsers: (query: string) => Promise<ManagedUser[]>;
   searchMemberCandidates: (projectId: string, query: string) => Promise<ManagedUser[]>;
 };
+
+function projectCategoryFrom(value: unknown): ProjectCategory {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return {
+    id: String(raw.id ?? ''),
+    project_id: String(raw.project_id ?? ''),
+    name: String(raw.name ?? ''),
+    task_count: typeof raw.task_count === 'number' && Number.isFinite(raw.task_count) ? raw.task_count : 0,
+    created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
+    updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
+  };
+}
+
+function projectCategoriesFrom(value: unknown): ProjectCategory[] {
+  const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const items = Array.isArray(value) ? value : Array.isArray(record.items) ? record.items : [];
+  return items.map(projectCategoryFrom);
+}
+
+function projectLabelFrom(value: unknown): ProjectLabel {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return {
+    id: String(raw.id ?? ''),
+    project_id: String(raw.project_id ?? ''),
+    name: String(raw.name ?? ''),
+    task_count: typeof raw.task_count === 'number' && Number.isFinite(raw.task_count) ? raw.task_count : 0,
+    created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
+    updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
+  };
+}
+
+function projectLabelsFrom(value: unknown): ProjectLabel[] {
+  const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const items = Array.isArray(value) ? value : Array.isArray(record.items) ? record.items : [];
+  return items.map(projectLabelFrom);
+}
+
+function checklistTemplatesFrom(value: unknown, fallbackScope: ChecklistTemplateScope, fallbackProjectId: string | null = null): ChecklistTemplate[] {
+  const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  // Single-template endpoints return { id, title, items: [...] }; do not mistake those
+  // checklist entries for a list of templates. Empty items are valid for a template.
+  const isSingleTemplate = record.id !== null && record.id !== undefined && record.id !== '';
+  const rawItems = Array.isArray(value) ? value : isSingleTemplate ? [record] : Array.isArray(record.items) ? record.items : Array.isArray(record.templates) ? record.templates : [];
+  return rawItems.flatMap(rawTemplate => {
+    const raw = rawTemplate && typeof rawTemplate === 'object' ? rawTemplate as Record<string, unknown> : {};
+    const id = raw.id === null || raw.id === undefined ? '' : String(raw.id);
+    if (!id) return [];
+    const rawEntries = Array.isArray(raw.items) ? raw.items : Array.isArray(raw.entries) ? raw.entries : [];
+    const items = rawEntries.map((entry, index): ChecklistTemplateItem => {
+      if (typeof entry === 'string') return { title: entry, position: index };
+      const item = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+      return { ...(item.id === null || item.id === undefined ? {} : { id: String(item.id) }), title: String(item.title ?? item.name ?? ''), position: typeof item.position === 'number' ? item.position : index };
+    }).filter(item => item.title).sort((left, right) => left.position - right.position);
+    const rawScope = String(raw.scope ?? raw.template_scope ?? raw.kind ?? fallbackScope);
+    return [{
+      id, scope: rawScope === 'project' ? 'project' as const : 'system' as const,
+      project_id: raw.project_id === null || raw.project_id === undefined ? fallbackProjectId : String(raw.project_id),
+      title: String(raw.title ?? raw.name ?? ''), version: typeof raw.version === 'number' ? raw.version : 1, items,
+      ...(raw.source_template_id === undefined ? {} : { source_template_id: raw.source_template_id === null ? null : String(raw.source_template_id) }),
+      ...(typeof raw.created_at === 'string' ? { created_at: raw.created_at } : {}), ...(typeof raw.updated_at === 'string' ? { updated_at: raw.updated_at } : {}),
+    }];
+  });
+}
+
+function checklistTemplateFrom(value: unknown, fallbackScope: ChecklistTemplateScope, fallbackProjectId: string | null = null): ChecklistTemplate {
+  const result = checklistTemplatesFrom(value, fallbackScope, fallbackProjectId);
+  if (!result[0]) throw new ApiError('服务器返回的清单模板数据无效。', 502);
+  return result[0];
+}
 
 function projectPageFrom(value: unknown, fallbackPage: number, fallbackSize: number): ProjectPage {
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -546,7 +746,75 @@ export function createProjectsApi(base: string, token: string): ProjectsApi {
     async deleteRepository(projectId, repositoryId) {
       await apiRequest<void>(base, `${projectPath(projectId)}/repositories/${encodeURIComponent(repositoryId)}`, { method: 'DELETE', token });
     },
-    async listActivity(projectId, params = {}) {
+    async listCategories(projectId) {
+      return projectCategoriesFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/categories`, { token }));
+    },
+    async addCategory(projectId, input) {
+      return projectCategoryFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/categories`, { body: input, token }));
+    },
+    async updateCategory(projectId, categoryId, input) {
+      return projectCategoryFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/categories/${encodeURIComponent(categoryId)}`, { method: 'PATCH', body: input, token }));
+    },
+    async getCategoryDeleteImpact(projectId, categoryId) {
+      const raw = await apiRequest<unknown>(base, `${projectPath(projectId)}/categories/${encodeURIComponent(categoryId)}/impact`, { token });
+      const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+      return {
+        category_id: String(record.category_id ?? categoryId),
+        name: String(record.name ?? ''),
+        task_count: typeof record.task_count === 'number' && Number.isFinite(record.task_count) ? record.task_count : 0,
+      };
+    },
+    async deleteCategory(projectId, categoryId) {
+      await apiRequest<void>(base, `${projectPath(projectId)}/categories/${encodeURIComponent(categoryId)}?confirmed=true`, { method: 'DELETE', token });
+    },
+    async listLabels(projectId) {
+      return projectLabelsFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/labels`, { token }));
+    },
+    async addLabel(projectId, input) {
+      return projectLabelFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/labels`, { body: input, token }));
+    },
+    async updateLabel(projectId, labelId, input) {
+      return projectLabelFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/labels/${encodeURIComponent(labelId)}`, { method: 'PATCH', body: input, token }));
+    },
+    async getLabelDeleteImpact(projectId, labelId) {
+      const raw = await apiRequest<unknown>(base, `${projectPath(projectId)}/labels/${encodeURIComponent(labelId)}/impact`, { token });
+      const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+      return {
+        label_id: String(record.label_id ?? labelId),
+        name: String(record.name ?? ''),
+        task_count: typeof record.task_count === 'number' && Number.isFinite(record.task_count) ? record.task_count : 0,
+      };
+    },
+    async deleteLabel(projectId, labelId) {
+      await apiRequest<void>(base, `${projectPath(projectId)}/labels/${encodeURIComponent(labelId)}?confirmed=true`, { method: 'DELETE', token });
+    },
+    async listSystemChecklistTemplates() {
+      return checklistTemplatesFrom(await apiRequest<unknown>(base, 'checklist-templates', { token }), 'system');
+    },
+    async createSystemChecklistTemplate(input) {
+      return checklistTemplateFrom(await apiRequest<unknown>(base, 'checklist-templates', { body: input, token }), 'system');
+    },
+    async updateSystemChecklistTemplate(templateId, input) {
+      return checklistTemplateFrom(await apiRequest<unknown>(base, `checklist-templates/${encodeURIComponent(templateId)}`, { method: 'PATCH', body: input, token }), 'system');
+    },
+    async deleteSystemChecklistTemplate(templateId, version) {
+      await apiRequest<void>(base, `checklist-templates/${encodeURIComponent(templateId)}?confirmed=true&version=${version}`, { method: 'DELETE', token });
+    },
+    async listProjectChecklistTemplates(projectId) {
+      return checklistTemplatesFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/checklist-templates`, { token }), 'project', projectId);
+    },
+    async createProjectChecklistTemplate(projectId, input) {
+      return checklistTemplateFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/checklist-templates`, { body: input, token }), 'project', projectId);
+    },
+    async updateProjectChecklistTemplate(projectId, templateId, input) {
+      return checklistTemplateFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/checklist-templates/${encodeURIComponent(templateId)}`, { method: 'PATCH', body: input, token }), 'project', projectId);
+    },
+    async deleteProjectChecklistTemplate(projectId, templateId, version) {
+      await apiRequest<void>(base, `${projectPath(projectId)}/checklist-templates/${encodeURIComponent(templateId)}?confirmed=true&version=${version}`, { method: 'DELETE', token });
+    },
+    async copySystemChecklistTemplate(projectId, templateId, version) {
+      return checklistTemplateFrom(await apiRequest<unknown>(base, `${projectPath(projectId)}/checklist-templates/copy`, { body: { template_id: templateId, source_template_id: templateId, version }, token }), 'project', projectId);
+    },    async listActivity(projectId, params = {}) {
       const search = new URLSearchParams();
       search.set('page', String(params.page ?? 1));
       search.set('page_size', String(params.pageSize ?? 20));
@@ -892,6 +1160,56 @@ export type DashboardApi = {
   getDashboard: () => Promise<DashboardData>;
 };
 
+export type TaskParent = {
+  id: string;
+  number: string;
+  title: string;
+  status: TaskStatus;
+  priority?: TaskPriority;
+  assignee?: TaskUser | null;
+};
+
+export type SubtaskProgress = {
+  total: number;
+  pending: number;
+  in_progress: number;
+  pending_acceptance: number;
+  completed: number;
+  cancelled: number;
+  effective: number;
+  remaining: number;
+  percent: number | null;
+};
+
+export type TaskRelationType = 'related' | 'blocked_by' | 'blocks';
+export type TaskDependencyState = 'none' | 'waiting' | 'resolved' | 'cancelled';
+
+/** A compact, read-only snapshot of the task at the other end of a relation. */
+export type RelatedTask = {
+  id: string;
+  number: string;
+  title: string;
+  status: TaskStatus;
+  priority?: TaskPriority;
+  assignee?: TaskUser | null;
+};
+
+/** Relation kinds are always expressed from the current task's point of view. */
+export type TaskRelation = {
+  id: string;
+  type: TaskRelationType;
+  task: RelatedTask;
+  /** Only directed relations have a blocking hint; it changes with the dependency's status. */
+  dependency_state: TaskDependencyState;
+  can_remove: boolean;
+  created_at: string;
+};
+
+export type CreateTaskRelationInput = {
+  task_id: string;
+  kind: 'related' | 'blocked_by';
+};
+
 export type Task = {
   id: string;
   number: string;
@@ -905,6 +1223,16 @@ export type Task = {
   due_at: string | null;
   creator: TaskUser;
   assignee: TaskUser | null;
+  /** Present on a child task. Older servers omit both parent fields. */
+  parent?: TaskParent | null;
+  parent_task_id?: string | null;
+  /** Embedded by servers that return children with task detail; listSubtasks is the fallback. */
+  subtasks?: Task[];
+  subtask_progress?: SubtaskProgress;
+  can_create_subtask?: boolean;
+  category?: TaskCategory | null;
+  labels?: TaskLabel[];
+  checklists?: TaskChecklist[];
   version: number;
   overdue: boolean;
   can_edit: boolean;
@@ -935,9 +1263,33 @@ export type TaskListParams = {
   priority?: '' | TaskPriority;
   assignee_id?: string;
   unassigned?: boolean;
+  category_id?: string;
+  uncategorized?: boolean;
+  label_ids?: string[];
+  unlabeled?: boolean;
   sort?: TaskSort;
   page?: number;
   pageSize?: number;
+};
+
+export const bulkTaskOperations = ['assignee', 'priority', 'due_at', 'category', 'add_label', 'remove_label'] as const;
+export type BulkTaskOperation = typeof bulkTaskOperations[number];
+
+export type BulkTaskUpdateInput = {
+  task_ids: string[];
+  operation: BulkTaskOperation;
+  /** null explicitly clears assignee, due_at or category; labels are removed with remove_label. */
+  value: string | null;
+};
+
+export type BulkTaskResult = {
+  task_id: string;
+  success: boolean;
+  error?: { code?: string; message?: string };
+};
+
+export type BulkTaskUpdateResult = {
+  results: BulkTaskResult[];
 };
 
 export type MyTaskListParams = {
@@ -946,6 +1298,10 @@ export type MyTaskListParams = {
   query?: string;
   status?: '' | 'all' | TaskStatus;
   priority?: '' | TaskPriority;
+  category_id?: string;
+  uncategorized?: boolean;
+  label_ids?: string[];
+  unlabeled?: boolean;
   sort?: TaskSort;
   page?: number;
   pageSize?: number;
@@ -954,9 +1310,26 @@ export type MyTaskListParams = {
 export type CreateTaskInput = {
   title: string;
   description: string;
+  parent_task_id?: string;
   priority?: TaskPriority;
   assignee_id?: string;
   due_at?: string;
+  category_id?: string;
+  label_ids?: string[];
+  image_ids?: string[];
+};
+
+export type CreateSubtaskInput = {
+  title: string;
+  description: string;
+  priority?: TaskPriority;
+  assignee_id?: string;
+  /** Omit or null to inherit the parent's due date; null here clears an inherited value. */
+  due_at?: string | null;
+  /** Omit to inherit the parent's category; null clears it. */
+  category_id?: string | null;
+  /** Omit to inherit labels; [] explicitly clears them. */
+  label_ids?: string[];
   image_ids?: string[];
 };
 
@@ -966,6 +1339,8 @@ export type UpdateTaskInput = {
   description?: string;
   priority?: TaskPriority;
   due_at?: string | null;
+  category_id?: string | null;
+  label_ids?: string[];
   image_ids?: string[];
 };
 
@@ -1028,9 +1403,12 @@ export type TaskHistoryPage = {
 };
 
 export type TasksApi = {
+  listTaskFilterOptions?: () => Promise<{ categories: Array<{ id: string; name: string; project_id: string; project_name: string }>; labels: Array<{ id: string; name: string; project_id: string; project_name: string }> }>;
   listProjectTasks: (projectId: string, params?: TaskListParams) => Promise<TaskPage>;
+  bulkUpdateTasks?: (projectId: string, input: BulkTaskUpdateInput) => Promise<BulkTaskUpdateResult>;
   listMyTasks: (params?: MyTaskListParams) => Promise<TaskPage>;
   createTask: (projectId: string, input: CreateTaskInput) => Promise<Task>;
+  createSubtask?: (parentTaskId: string, input: CreateSubtaskInput) => Promise<Task>;
   getTask: (taskId: string) => Promise<Task>;
   updateTask: (taskId: string, input: UpdateTaskInput) => Promise<Task>;
   assignTask: (taskId: string, input: AssignTaskInput) => Promise<Task>;
@@ -1048,15 +1426,156 @@ export type TasksApi = {
   updateTaskComment: (taskId: string, commentId: string, input: UpdateCommentInput) => Promise<TaskComment>;
   deleteTaskComment: (taskId: string, commentId: string) => Promise<TaskComment>;
   listAssignableMembers: (projectId: string) => Promise<TaskUser[]>;
+  listTaskCategories?: (projectId: string) => Promise<TaskCategory[]>;
+listTaskChecklists?: (taskId: string) => Promise<TaskChecklist[]>;
+  createTaskChecklist?: (taskId: string, input: TaskChecklistInput) => Promise<TaskChecklist>;
+  updateTaskChecklist?: (taskId: string, checklistId: string, input: TaskChecklistInput) => Promise<TaskChecklist>;
+  moveTaskChecklist?: (taskId: string, checklistId: string, input: { version: number; direction: 'up' | 'down' }) => Promise<TaskChecklist[]>;
+  deleteTaskChecklist?: (taskId: string, checklistId: string, input: { version: number }) => Promise<void>;
+  /** The version passed to item mutations is the parent checklist version observed by the client. */
+  createTaskChecklistItem?: (taskId: string, checklistId: string, input: { title: string; version: number }) => Promise<TaskChecklist>;
+  updateTaskChecklistItem?: (taskId: string, checklistId: string, itemId: string, input: { title?: string; completed?: boolean; version: number }) => Promise<TaskChecklist>;
+  deleteTaskChecklistItem?: (taskId: string, checklistId: string, itemId: string, input: { version: number }) => Promise<TaskChecklist>;
+  reorderTaskChecklistItems?: (taskId: string, checklistId: string, input: { item_ids: string[]; version: number }) => Promise<TaskChecklist>;
+  listTaskChecklistTemplates?: (taskId: string) => Promise<ChecklistTemplate[]>;
+  applyTaskChecklistTemplate?: (taskId: string, input: ChecklistTemplateApplyInput) => Promise<TaskChecklist>;
+  listTaskLabels?: (projectId: string) => Promise<TaskLabel[]>;
+  listSubtasks?: (taskId: string) => Promise<Task[]>;
+  listTaskRelations?: (taskId: string) => Promise<TaskRelation[]>;
+  createTaskRelation?: (taskId: string, input: CreateTaskRelationInput) => Promise<TaskRelation>;
+  deleteTaskRelation?: (taskId: string, relationId: string) => Promise<void>;
   getImagePolicy: () => Promise<ImagePolicy>;
   uploadTaskImage: (projectId: string, file: File) => Promise<TaskImage>;
   getTaskImageBlob: (imageId: string, download?: boolean) => Promise<Blob>;
   deleteTaskImage: (imageId: string) => Promise<void>;
 };
 
+function bulkTaskResultsFrom(value: unknown): BulkTaskUpdateResult {
+  const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  if (!record || !Array.isArray(record.results)) {
+    throw new ApiError('服务器返回的批量操作结果格式无效，请刷新任务后重试。', 502, 'invalid_response');
+  }
+  const results: BulkTaskResult[] = record.results.map(item => {
+    const entry = item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : null;
+    const taskId = typeof entry?.task_id === 'string' ? entry.task_id.trim() : '';
+    if (!entry || !taskId || typeof entry.success !== 'boolean') {
+      throw new ApiError('服务器返回的批量操作结果不完整，请刷新任务后重试。', 502, 'invalid_response');
+    }
+    if (entry.success) return { task_id: taskId, success: true };
+    const rawError = entry.error && typeof entry.error === 'object' && !Array.isArray(entry.error)
+      ? entry.error as Record<string, unknown>
+      : typeof entry.error === 'string' ? { message: entry.error } : {};
+    const code = typeof rawError.code === 'string' && rawError.code.trim() ? rawError.code.trim() : undefined;
+    const message = typeof rawError.message === 'string' && rawError.message.trim() ? rawError.message.trim() : undefined;
+    return { task_id: taskId, success: false, ...(code || message ? { error: { ...(code ? { code } : {}), ...(message ? { message } : {}) } } : {}) };
+  });
+  return { results };
+}
+
+function taskParentFrom(value: unknown): TaskParent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = String(raw.id ?? raw.task_id ?? raw.parent_task_id ?? '');
+  if (!id) return null;
+  return {
+    id,
+    number: String(raw.number ?? raw.task_number ?? ''),
+    title: String(raw.title ?? raw.task_title ?? ''),
+    status: String(raw.status ?? raw.task_status ?? 'pending') as TaskStatus,
+    ...(typeof raw.priority === 'string' ? { priority: raw.priority as TaskPriority } : {}),
+    ...(raw.assignee !== undefined ? { assignee: taskUserFrom(raw.assignee) } : {}),
+  };
+}
+
+/** Normalizes parent shapes without discarding server fields unknown to this client. */
+export function taskFrom(value: unknown): Task {
+  const raw = value as Record<string, unknown>;
+  const parent = taskParentFrom(raw.parent) ?? taskParentFrom(raw.parent_task) ?? taskParentFrom(raw.parentTask)
+    ?? (raw.parent_task_id !== undefined && raw.parent_task_id !== null
+      ? taskParentFrom({
+        id: raw.parent_task_id,
+        number: raw.parent_task_number ?? raw.parent_number,
+        title: raw.parent_task_title ?? raw.parent_title,
+        status: raw.parent_task_status ?? raw.parent_status,
+        priority: raw.parent_task_priority ?? raw.parent_priority,
+        assignee: raw.parent_task_assignee ?? raw.parent_assignee,
+      })
+      : null);
+  const rawChildren = raw.subtasks ?? raw.children;
+  return {
+    ...(raw as unknown as Task),
+    parent,
+    parent_task_id: parent?.id ?? null,
+    ...(Array.isArray(rawChildren) ? { subtasks: rawChildren.map(taskFrom) } : {}),
+  };
+}
+
+function subtasksFrom(value: unknown): Task[] {
+  const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const items = Array.isArray(value) ? value : Array.isArray(record?.items) ? record.items : Array.isArray(record?.subtasks) ? record.subtasks : [];
+  return items.map(taskFrom);
+}
+
+function relatedTaskFrom(value: unknown): RelatedTask | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = String(raw.id ?? raw.task_id ?? '');
+  if (!id) return null;
+  const priority = typeof raw.priority === 'string' ? raw.priority as TaskPriority : undefined;
+  return {
+    id,
+    number: String(raw.number ?? raw.task_number ?? ''),
+    title: String(raw.title ?? raw.task_title ?? ''),
+    status: String(raw.status ?? raw.task_status ?? 'pending') as TaskStatus,
+    ...(priority ? { priority } : {}),
+    ...(raw.assignee !== undefined ? { assignee: taskUserFrom(raw.assignee) } : {}),
+  };
+}
+
+/** Accepts the API's task-facing relation, or a raw source/target row oriented for the open task. */
+export function taskRelationFrom(value: unknown, currentTaskId = ''): TaskRelation | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = String(raw.id ?? raw.relation_id ?? '');
+  if (!id) return null;
+  const kind = String(raw.kind ?? raw.relation_type ?? raw.type ?? '');
+  let type: TaskRelationType = kind === 'blocks' ? 'blocks' : kind === 'related' ? 'related' : 'blocked_by';
+  let other = relatedTaskFrom(raw.task ?? raw.related_task ?? raw.other_task ?? raw.target_task ?? raw.target);
+  if (!other) {
+    const source = relatedTaskFrom(raw.source_task ?? raw.source) ?? (raw.source_task_id ? relatedTaskFrom({ id: raw.source_task_id, ...(raw.source_task as Record<string, unknown> ?? {}) }) : null);
+    const target = relatedTaskFrom(raw.target_task ?? raw.target) ?? (raw.target_task_id ? relatedTaskFrom({ id: raw.target_task_id, ...(raw.target_task as Record<string, unknown> ?? {}) }) : null);
+    const subjectID = String(raw.task_id ?? raw.for_task_id ?? currentTaskId);
+    if (source && target) {
+      const sourceIsSubject = source.id === subjectID;
+      other = sourceIsSubject ? target : source;
+      type = kind === 'related' ? 'related' : sourceIsSubject ? 'blocked_by' : 'blocks';
+    }
+  }
+  if (!other) return null;
+  if (kind === 'related') type = 'related';
+  const reported = String(raw.state ?? raw.dependency_state ?? raw.blocking_state ?? '');
+  const dependency_state: TaskDependencyState = type !== 'blocked_by' ? 'none'
+    : reported === 'released' || reported === 'resolved' || reported === 'unblocked' || reported === 'completed' ? 'resolved'
+      : reported === 'cancelled' || reported === 'canceled' ? 'cancelled'
+        : other.status === 'completed' ? 'resolved'
+          : other.status === 'cancelled' ? 'cancelled' : 'waiting';
+  return {
+    id, type, task: other, dependency_state,
+    can_remove: raw.can_remove !== false && raw.can_delete !== false && raw.can_unlink !== false && raw.can_edit !== false,
+    created_at: String(raw.created_at ?? ''),
+  };
+}
+
+function taskRelationsFrom(value: unknown, currentTaskId: string): TaskRelation[] {
+  const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const items = Array.isArray(value) ? value : Array.isArray(record?.items) ? record.items : Array.isArray(record?.relations) ? record.relations : [];
+  return items.flatMap(item => { const relation = taskRelationFrom(item, currentTaskId); return relation ? [relation] : []; });
+}
+
 function taskPageFrom(value: unknown, fallbackPage: number, fallbackSize: number): TaskPage {
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  const items = Array.isArray(record.items) ? record.items as Task[] : [];
+  const rawItems = Array.isArray(record.items) ? record.items : [];
+  const items = rawItems.map(taskFrom);
   return {
     items,
     total: typeof record.total === 'number' ? record.total : items.length,
@@ -1182,6 +1701,11 @@ function taskListSearch(params: TaskListParams): URLSearchParams {
   if (params.priority) search.set('priority', params.priority);
   if (params.unassigned) search.set('unassigned', 'true');
   else if (params.assignee_id) search.set('assignee_id', params.assignee_id);
+  if (params.category_id?.trim()) search.set('category_id', params.category_id.trim());
+  if (params.uncategorized) search.set('uncategorized', 'true');
+  const labelIds = params.label_ids?.map(id => id.trim()).filter(Boolean) ?? [];
+  if (params.unlabeled) search.set('unlabeled', 'true');
+  else if (labelIds.length > 0) search.set('label_ids', [...new Set(labelIds)].join(','));
   if (params.sort && params.sort !== 'default') search.set('sort', params.sort);
   search.set('page', String(params.page ?? 1));
   search.set('page_size', String(params.pageSize ?? 20));
@@ -1291,9 +1815,15 @@ export function createDashboardApi(base: string, token: string): DashboardApi {
 
 export function createTasksApi(base: string, token: string): TasksApi {
   return {
+    async listTaskFilterOptions() {
+      return apiRequest(base, 'tasks/filter-options', { token });
+    },
     async listProjectTasks(projectId, params = {}) {
       const search = taskListSearch(params);
       return taskPageFrom(await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/tasks?${search.toString()}`, { token }), params.page ?? 1, params.pageSize ?? 20);
+    },
+    async bulkUpdateTasks(projectId, input) {
+      return bulkTaskResultsFrom(await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/tasks/bulk`, { body: input, token }));
     },
     async listMyTasks(params = {}) {
       const search = taskListSearch(params);
@@ -1303,40 +1833,56 @@ export function createTasksApi(base: string, token: string): TasksApi {
       return taskPageFrom(await apiRequest<unknown>(base, `tasks?${search.toString()}`, { token }), params.page ?? 1, params.pageSize ?? 20);
     },
     async createTask(projectId, input) {
-      return apiRequest<Task>(base, `projects/${encodeURIComponent(projectId)}/tasks`, { body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/tasks`, { body: input, token }));
+    },
+    async createSubtask(parentTaskId, input) {
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(parentTaskId)}/subtasks`, { body: input, token }));
+    },
+    async listTaskRelations(taskId) {
+      return taskRelationsFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/relations`, { token }), taskId);
+    },
+    async createTaskRelation(taskId, input) {
+      const raw = await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/relations`, { body: input, token });
+      const record = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+      const relation = taskRelationFrom(record.relation ?? raw, taskId);
+      if (!relation) throw new ApiError('服务器返回的任务关系数据无效，请刷新后重试。');
+      return relation;
+    },
+    async deleteTaskRelation(taskId, relationId) {
+      await apiRequest<void>(base, `tasks/${encodeURIComponent(taskId)}/relations/${encodeURIComponent(relationId)}`, { method: 'DELETE', token });
     },
     async getTask(taskId) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}`, { token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}`, { token }));
     },
     async updateTask(taskId, input) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}`, { method: 'PATCH', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}`, { method: 'PATCH', body: input, token }));
     },
     async assignTask(taskId, input) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/assign`, { body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/assign`, { body: input, token }));
     },
     async claimTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/claim`, { body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/claim`, { body: input, token }));
     },
     async startTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: input, token }));
     },
     async submitTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/submit`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/submit`, { method: 'POST', body: input, token }));
     },
     async transferTask(taskId, input) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/transfer`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/transfer`, { method: 'POST', body: input, token }));
     },
     async acceptTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/accept`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/accept`, { method: 'POST', body: input, token }));
     },
     async rejectTask(taskId, input) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/reject`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/reject`, { method: 'POST', body: input, token }));
     },
     async cancelTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST', body: input, token }));
     },
     async reopenTask(taskId, input = {}) {
-      return apiRequest<Task>(base, `tasks/${encodeURIComponent(taskId)}/reopen`, { method: 'POST', body: input, token });
+      return taskFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/reopen`, { method: 'POST', body: input, token }));
     },
     async listTaskHistory(taskId, params = {}) {
       const page = params.page ?? 1;
@@ -1367,6 +1913,45 @@ export function createTasksApi(base: string, token: string): TasksApi {
       const comment = taskCommentFrom(raw);
       if (!comment) throw new ApiError('服务器返回的评论数据无效，请刷新后重试。');
       return comment;
+    },
+    async listTaskChecklists(taskId) {
+      const raw = await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/checklists`, { token });
+      const record = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+      const items = Array.isArray(raw) ? raw : Array.isArray(record?.items) ? record.items : Array.isArray(record?.checklists) ? record.checklists : [];
+      return items as TaskChecklist[];
+    },
+    async createTaskChecklist(taskId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists`, { method: 'POST', body: input, token });
+    },
+    async updateTaskChecklist(taskId, checklistId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}`, { method: 'PATCH', body: input, token });
+    },
+    async moveTaskChecklist(taskId, checklistId, input) {
+      const response = await apiRequest<{ items: TaskChecklist[] }>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}/move`, { method: 'PATCH', body: input, token });
+      return response.items;
+    },
+    async deleteTaskChecklist(taskId, checklistId, input) {
+      const search = new URLSearchParams({ confirmed: 'true', version: String(input.version) });
+      await apiRequest<void>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}?${search.toString()}`, { method: 'DELETE', token });
+    },
+    async createTaskChecklistItem(taskId, checklistId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}/items`, { method: 'POST', body: input, token });
+    },
+    async updateTaskChecklistItem(taskId, checklistId, itemId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: input, token });
+    },
+    async deleteTaskChecklistItem(taskId, checklistId, itemId, input) {
+      const search = new URLSearchParams({ confirmed: 'true', version: String(input.version) });
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}?${search.toString()}`, { method: 'DELETE', token });
+    },
+    async reorderTaskChecklistItems(taskId, checklistId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/${encodeURIComponent(checklistId)}/items/reorder`, { method: 'PATCH', body: input, token });
+    },
+    async listTaskChecklistTemplates(taskId) {
+      return checklistTemplatesFrom(await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/checklist-templates`, { token }), 'system');
+    },
+    async applyTaskChecklistTemplate(taskId, input) {
+      return apiRequest<TaskChecklist>(base, `tasks/${encodeURIComponent(taskId)}/checklists/from-template`, { body: input, token });
     },
     async getImagePolicy() {
       const raw = await apiRequest<Partial<ImagePolicy>>(base, 'images/policy', { token });
@@ -1412,6 +1997,16 @@ export function createTasksApi(base: string, token: string): TasksApi {
     },
     async deleteTaskImage(imageId) {
       await apiRequest<void>(base, `images/${encodeURIComponent(imageId)}`, { method: 'DELETE', token });
+    },
+    async listTaskCategories(projectId) {
+      return projectCategoriesFrom(await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/categories`, { token })).map(category => ({ id: category.id, name: category.name }));
+    },
+    async listSubtasks(taskId) {
+      const raw = await apiRequest<unknown>(base, `tasks/${encodeURIComponent(taskId)}/subtasks`, { token });
+      return subtasksFrom(raw);
+    },
+    async listTaskLabels(projectId) {
+      return projectLabelsFrom(await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/labels`, { token })).map(label => ({ id: label.id, name: label.name }));
     },
     async listAssignableMembers(projectId) {
       const response = await apiRequest<unknown>(base, `projects/${encodeURIComponent(projectId)}/members`, { token });

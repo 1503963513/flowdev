@@ -45,6 +45,7 @@ function makeTasksApi(overrides: Partial<TasksApi> = {}): TasksApi {
     updateTaskComment: vi.fn(async () => { throw new Error('unexpected comment update'); }),
     deleteTaskComment: vi.fn(async () => ({ id: 'c0', task_id: '31', author: admin, content: '', images: [], deleted: true, deleted_by: admin, deleted_at: '2026-12-17T09:30:00Z', edited_at: null, can_edit: false, can_delete: false, created_at: '2026-12-17T09:00:00Z', updated_at: '2026-12-17T09:30:00Z' })),
     listAssignableMembers: vi.fn(async () => [admin]),
+    listTaskLabels: vi.fn(async () => []),
     getImagePolicy: vi.fn(async () => ({ max_bytes: 20 * 1024 * 1024, max_per_upload: 10, max_per_task: 50, max_per_comment: 10, allowed_types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] })),
     uploadTaskImage: vi.fn(async (projectId: string, file: File): Promise<TaskImage> => ({ ...newImage, project_id: projectId, original_name: file.name || newImage.original_name, size: file.size })),
     getTaskImageBlob: vi.fn(async () => new Blob(['image-bytes'], { type: 'image/png' })),
@@ -79,6 +80,8 @@ describe('任务图片与截图', () => {
     const file = new File(['png'], '微信截图.png', { type: 'image/png' });
     const form = dialog.querySelector('form') as HTMLFormElement;
     fireEvent.paste(form, { clipboardData: { items: [{ kind: 'file', getAsFile: () => file }], files: [file] } });
+    expect(uploadTaskImage).not.toHaveBeenCalled();
+    await interaction.click(within(dialog).getByRole('button', { name: '上传原图' }));
     await waitFor(() => expect(uploadTaskImage).toHaveBeenCalledTimes(1));
     expect(uploadTaskImage.mock.calls[0][1]).toBe(file);
     await within(dialog).findByText(/已上传/);
@@ -103,6 +106,7 @@ describe('任务图片与截图', () => {
     await interaction.type(within(dialog).getByLabelText('任务标题'), '上传重试任务');
     const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
     await interaction.upload(input, new File(['png'], 'retry.png', { type: 'image/png' }));
+    await interaction.click(within(dialog).getByRole('button', { name: '上传原图' }));
     await within(dialog).findByText('上传失败');
     const blocked = within(dialog).getByRole('button', { name: '请处理失败图片' }) as HTMLButtonElement;
     expect(blocked.disabled).toBe(true);
@@ -129,6 +133,7 @@ describe('任务图片与截图', () => {
     expect(uploadTaskImage).not.toHaveBeenCalled();
     const dropped = new File(['png'], 'drag-shot.png', { type: 'image/png' });
     fireEvent.drop(dropzone, { dataTransfer: { files: [dropped] } });
+    await interaction.click(within(dialog).getByRole('button', { name: '上传原图' }));
     await waitFor(() => expect(uploadTaskImage).toHaveBeenCalledWith('7', dropped));
     await within(dialog).findByText(/已上传/);
     await interaction.click(within(dialog).getByRole('button', { name: '移除图片：drag-shot.png' }));
@@ -156,10 +161,21 @@ describe('任务图片与截图', () => {
     const editDialog = screen.getByRole('dialog');
     const input = editDialog.querySelector('input[type="file"]') as HTMLInputElement;
     await interaction.upload(input, new File(['png'], 'new-shot.png', { type: 'image/png' }));
+    await interaction.click(within(editDialog).getByRole('button', { name: '上传原图' }));
     await within(editDialog).findByText(/已上传/);
     await interaction.click(within(editDialog).getByRole('button', { name: '移除图片：existing.png' }));
     await interaction.click(within(editDialog).getByRole('button', { name: '保存任务' }));
     await waitFor(() => expect(updateTask).toHaveBeenCalledWith('31', expect.objectContaining({ version: 5, image_ids: ['img-edit'] })));
+  });
+
+  it('归档项目中的任务保留图片查看，但不提供编辑入口创建标注副本', async () => {
+    const archivedTask: Task = { ...baseTask, project_archived: true, can_edit: false, images: [existingImage] };
+    const api = makeTasksApi({ getTask: vi.fn(async () => archivedTask) });
+    render(<TaskDetailView api={api} taskId="31" currentUserId="1" onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+    await screen.findByRole('heading', { name: '修复登录失效问题' });
+    expect(screen.getByText('项目已归档，任务、资料和讨论均为只读。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '编辑任务' })).toBeNull();
+    expect(screen.getByRole('button', { name: '预览图片：existing.png' })).toBeTruthy();
   });
 
   it('全局截图快速建任务在上传后若创建失败会复用已上传图片重试', async () => {
@@ -187,5 +203,32 @@ describe('任务图片与截图', () => {
     expect(uploadTaskImage).toHaveBeenCalledTimes(1);
     expect(createTask).toHaveBeenCalledTimes(2);
     expect(createTask.mock.calls[1][1]).toMatchObject({ title: '截图中的崩溃', image_ids: ['img-quick'] });
+  });
+
+  it('截图快速建任务可选择当前项目标签，切换项目后清空已选标签', async () => {
+    const makeProject = (id: string, name: string): Project => ({
+      id, name, description: '项目', archived: false, is_project_admin: true, can_manage: true,
+      member_count: 1, repository_count: 0, unfinished_task_count: 0, created_at: '2026-12-17T08:00:00Z', updated_at: '2026-12-17T09:00:00Z',
+    });
+    const projectsApi = { listProjects: vi.fn(async () => ({ items: [makeProject('7', '支付平台'), makeProject('8', '设计中心')], total: 2, page: 1, page_size: 100 })) } as unknown as ProjectsApi;
+    const listTaskLabels = vi.fn(async (projectId: string) => projectId === '7' ? [{ id: 'l1', name: '紧急跟进' }] : [{ id: 'l2', name: '设计评审' }]);
+    const createTask = vi.fn(async (_projectId: string, input: { label_ids?: string[] }): Promise<Task> => ({ ...baseTask, labels: input.label_ids?.includes('l2') ? [{ id: 'l2', name: '设计评审' }] : [] }));
+    const tasksApi = makeTasksApi({ listTaskLabels, createTask });
+    const interaction = userEvent.setup();
+    render(<QuickScreenshotTask projectsApi={projectsApi} tasksApi={tasksApi} file={new File(['png'], '屏幕截图.png', { type: 'image/png' })} onClose={vi.fn()} onCreated={vi.fn()} onSessionExpired={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect((within(dialog).getByLabelText('所属项目') as HTMLSelectElement).value).toBe('7'));
+    const urgent = await within(dialog).findByRole('checkbox', { name: '紧急跟进' }) as HTMLInputElement;
+    await interaction.click(urgent);
+    expect(urgent.checked).toBe(true);
+    await interaction.selectOptions(within(dialog).getByLabelText('所属项目'), '8');
+    expect(await within(dialog).findByRole('checkbox', { name: '设计评审' })).toBeTruthy();
+    expect(within(dialog).queryByRole('checkbox', { name: '紧急跟进' })).toBeNull();
+    const review = within(dialog).getByRole('checkbox', { name: '设计评审' }) as HTMLInputElement;
+    expect(review.checked).toBe(false);
+    await interaction.click(review);
+    await interaction.type(within(dialog).getByLabelText('任务标题'), '设计稿标注不清');
+    await interaction.click(within(dialog).getByRole('button', { name: '创建任务' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledWith('8', expect.objectContaining({ title: '设计稿标注不清', label_ids: ['l2'] })));
   });
 });

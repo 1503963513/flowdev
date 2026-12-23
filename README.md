@@ -22,9 +22,16 @@ FlowDev 是面向团队内部的开源项目与任务管理系统。项目经理
 - `docs/operations/`：部署、备份恢复与验收文档
 - `SPEC.md`：项目规格文档
 
-## 快速启动服务
+## 部署服务
 
-需要安装 Docker 和 Docker Compose。克隆仓库后，在仓库根目录创建 `.env`（该文件已被 Git 忽略），设置以下变量：
+在 Linux/amd64 服务器上安装 Docker 和 Docker Compose，然后创建部署目录并下载 Compose 配置，无需克隆源码：
+
+```sh
+mkdir -p flowdev && cd flowdev
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/1503963513/flowdev/master/compose.dockerhub.yaml
+```
+
+在部署目录创建 `.env`，设置以下变量：
 
 ```dotenv
 POSTGRES_PASSWORD=替换为至少12个字符的数据库密码
@@ -32,29 +39,29 @@ INITIAL_ADMIN_USERNAME=替换为管理员登录名
 INITIAL_ADMIN_PASSWORD=替换为初始管理员密码
 ```
 
-妥善保管这些凭据，不要将 `.env` 提交到仓库。然后运行：
+妥善保管这些凭据，不要将 `.env` 提交到仓库。配置默认使用 `zhuoer1/flowdev:git-4097c0b` 镜像；需要切换版本时，可在 `.env` 中设置 `FLOWDEV_IMAGE=zhuoer1/flowdev:版本标签`。然后运行：
 
 ```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose ps
 docker compose logs app
 ```
 
 检查 `http://127.0.0.1:8080/health`。默认配置只将服务绑定到服务器本机的 `127.0.0.1:8080`，数据库不对外暴露；数据库和图片分别保存在 Docker 命名卷中。首次启动空数据库时会创建初始管理员，已有数据库不会重新创建或重设管理员。首次登录后修改初始密码，初始化完成后从部署环境移除初始管理员凭据并重新创建应用容器。
 
-公网或团队部署需要自行配置域名、HTTPS 证书与 Nginx 反向代理。消息实时连接使用 SSE，Nginx 需要关闭该接口的代理缓冲并设置合适的读取超时；图片上传上限也需与代理配置匹配。完整配置见[部署与客户端发布](docs/operations/deployment-release.md)。
+公网或团队部署需要自行配置域名、HTTPS 证书与 Nginx 反向代理。消息实时连接使用 SSE，Nginx 需要关闭该接口的代理缓冲并设置合适的读取超时；图片上传上限也需与代理配置匹配。完整配置见[部署说明](docs/operations/deployment-release.md)。
 
-### 使用 Docker Hub 镜像部署
+镜像仅包含服务端；桌面客户端需另外安装。服务升级和数据持久化说明见[部署说明](docs/operations/deployment-release.md)。开发者也可以克隆源码后，使用仓库内的 `compose.yaml` 从源码构建服务端。
 
-服务器为 Linux/amd64 时，可在 `.env` 中额外设置 `FLOWDEV_IMAGE=zhuoer1/flowdev:<已发布的版本标签>`，然后在仓库根目录运行：
+## 开始使用
 
-```sh
-docker compose pull app
-docker compose up -d --no-build
-docker compose ps
-```
+1. 启动桌面客户端，在登录页填写服务地址；本机部署可填写 `http://127.0.0.1:8080`，远程部署使用配置好的 HTTPS 地址。
+2. 使用初始管理员账号登录并修改密码，然后在「账号管理」中为团队成员创建账号。
+3. 创建项目、添加项目成员和 Git 仓库，再在项目中创建任务并分派负责人。
+4. 成员可在「我的待办」中处理任务、补充截图和评论、提交验收；消息中心和桌面通知用于跟踪变化。
 
-镜像仅包含服务端；桌面客户端需另外安装。部署、升级和镜像发布步骤见 [Docker Hub 部署说明](docs/operations/deployment-release.md#docker-hub-镜像发布与部署)。
+桌面客户端可使用已有安装包，或按照下方步骤从源码构建。
 
 ## 本地开发与打包
 
@@ -77,7 +84,7 @@ npm ci
 npm run tauri -- build
 ```
 
-默认构建产物位于 `frontend/src-tauri/target/release/bundle/`。macOS 发布时需根据实际分发方式处理签名、公证和系统权限，参见[发布文档](docs/operations/deployment-release.md)。
+默认构建产物位于 `frontend/src-tauri/target/release/bundle/`。macOS 上首次使用截图和通知等功能时，需要按系统提示授权。
 
 ## 测试
 

@@ -44,6 +44,18 @@ docker compose logs app
 
 公网或团队部署需要自行配置域名、HTTPS 证书与 Nginx 反向代理。消息实时连接使用 SSE，Nginx 需要关闭该接口的代理缓冲并设置合适的读取超时；图片上传上限也需与代理配置匹配。完整配置见[部署与客户端发布](docs/operations/deployment-release.md)。
 
+### 使用 Docker Hub 镜像部署
+
+服务器为 Linux/amd64 时，可在 `.env` 中额外设置 `FLOWDEV_IMAGE=zhuoer1/flowdev:<已发布的版本标签>`，然后在仓库根目录运行：
+
+```sh
+docker compose pull app
+docker compose up -d --no-build
+docker compose ps
+```
+
+镜像仅包含服务端；桌面客户端需另外安装。部署、升级和镜像发布步骤见 [Docker Hub 部署说明](docs/operations/deployment-release.md#docker-hub-镜像发布与部署)。
+
 ## 本地开发与打包
 
 安装 Node.js、Rust、Go 1.24 或更新版本、Docker Compose，以及目标平台的 Tauri 构建依赖。Windows 桌面开发需要 Visual Studio C++ 构建工具和 WebView2；macOS 客户端需在 macOS 上构建。
